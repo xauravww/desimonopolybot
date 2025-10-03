@@ -1,6 +1,7 @@
 import { createRequire } from "module";
 const require = createRequire(import.meta.url);
 
+import { Api } from "telegram";
 import debounce from 'debounce';
 
 import { client, connectClient, startSeconds } from "../client-init.js";
@@ -328,18 +329,35 @@ async function eventPrint(event) {
           replyTo: msgID,
         });
         msgToBeEditedId = msgToBeEdited.id;
+        console.log('Debug: Loading message sent in msgs.js, id:', msgToBeEditedId);
+        // Send typing indicator (dots animation)
+        if (chat) {
+          try {
+            await client.invoke(new Api.messages.SetTyping({
+              peer: chat,
+              action: new Api.SendMessageTypingAction()
+            }));
+            console.log('Debug: Sending typing dots before classifyAI');
+          } catch (typingErr) {
+            console.error('Debug: SetTyping failed in msgs.js:', typingErr);
+          }
+        }
       } else {
         msgToBeEditedId = null;
+        console.log('Debug: No loading/typing sent in msgs.js (invalid chat/msgID)');
       }
       // Use AI-based classification function
       const { classifyAI } = await import("./Functions/classify-ai.js");
+      console.log('Debug: Starting classifyAI');
       const classification = await classifyAI(msgText, message, sender.id);
+      const classificationPreview = typeof classification === 'string' ? classification.substring(0, 100) + '...' : JSON.stringify(classification, null, 2).substring(0, 100) + '...';
+      console.log('Debug: classifyAI completed, classification:', typeof classification, classificationPreview);
       // console.log("classification mgs.js", classification)
       if (!classification) return
       const flag = classification.endpoint;
       const translatedMsg = classification.message;
       const needsDownloading = classification.download;
-      queueRequest(replyWithCustomMessage, 1, chat, msgToBeEditedId, msgID, classification)
+      queueRequest(replyWithCustomMessage, 1, chat, msgToBeEditedId, msgID, classification.response || classification)
 
       // console.log("flag",flag)
 

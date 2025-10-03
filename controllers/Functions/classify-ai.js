@@ -53,24 +53,12 @@ If the message is asking for code, explanations, or general knowledge, classify 
 
   if (!text) return
 
+  console.log('Debug: classifyAI calling gemini with text:', text);
+  const classificationResponse = await gemini(null, null, text, userId, false);
+  console.log('Debug: gemini returned from classifyAI:', typeof classificationResponse, classificationResponse?.substring(0, 100) + '...');
 
-
-
-  const classificationResponse = await gemini(null, null, "\nUser message: " + text,userId, false, dynamicSystemInstruction);
-
-  // Parse the JSON response safely
-  let classification;
-  try {
-    // const rawInput = classificationResponse.trim();
-    // const cleanedJsonString = rawInput.replace(/^```json\s*|\s*```$/g, '');
-    // classification = JSON.parse(classificationResponse);
-    classification = classificationResponse
-
-  } catch (e) {
-    // Fallback to default classification
-
-    classification = { endpoint: "/ask", message: text, download: false };
-  }
+  // For now, treat as /ask and return response for editing
+  let classification = { endpoint: "/ask", message: text, download: false, response: classificationResponse };
 
   return classification;
 }

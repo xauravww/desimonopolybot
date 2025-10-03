@@ -124,6 +124,7 @@ if(!clickedUserId) return
         [Button.inline("Gemini Pro", Buffer.from(`change-gemini-pro|${originalUserId}`))],
         [Button.inline("Gemini Flash", Buffer.from(`change-gemini-flash|${originalUserId}`))],
         [Button.inline("Nvidia Pro", Buffer.from(`change-nvidia-pro|${originalUserId}`))],
+        [Button.inline("Custom OpenAI", Buffer.from(`change-custom-openai|${originalUserId}`))],
         [Button.inline("Voice Toggle", Buffer.from(`change-voice|${originalUserId}`))],
       ];
 
@@ -155,6 +156,14 @@ if(!clickedUserId) return
       setGlobalValue(globalchat, originalUserId, "model_mode", "nvidia-pro");
       await client.editMessage(chat, {
         text: `Successfully changed model to Nvidia Pro`,
+        message: globalchat[originalUserId].initialMsgId,
+        parseMode: "md2",
+      });
+      break;
+    case "change-custom-openai":
+      setGlobalValue(globalchat, originalUserId, "model_mode", "custom-openai");
+      await client.editMessage(chat, {
+        text: `Successfully changed model to Custom OpenAI`,
         message: globalchat[originalUserId].initialMsgId,
         parseMode: "md2",
       });

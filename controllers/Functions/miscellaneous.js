@@ -45,13 +45,13 @@ export async function replyWithFun(chat, msgId, message, sender) {
     console.error("Error occurred while replying with fun message:", error);
   }
 }
-export async function replyWithCustomMessage(chat, msgToBeEditedId,msgId, message) {
+export async function replyWithCustomMessage(chat, msgToBeEditedId, msgId, classification) {
   try {
-    // const rawInput = message.trim();
-    // const cleanedJsonString = rawInput.replace(/^```json\s*|\s*```$/g, '');
-    // const response = JSON.parse(cleanedJsonString).response
-    const html = converter.makeHtml(message);
-    await client.editMessage(chat, { text:html,message:msgToBeEditedId, replyTo: msgId ,parseMode:"html" });
+    const responseText = classification.response || classification;
+    console.log('Debug: replyWithCustomMessage received classification, using responseText:', typeof responseText, responseText?.substring(0, 50) + '...');
+    const html = converter.makeHtml(responseText);
+    await client.editMessage(chat, { text: html, message: msgToBeEditedId, replyTo: msgId, parseMode: "html" });
+    console.log('Debug: Message edited in replyWithCustomMessage');
   } catch (error) {
     console.error("Error occurred while replying with message:", error);
   }
