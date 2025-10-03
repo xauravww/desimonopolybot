@@ -19,6 +19,7 @@ import { Api } from "telegram";
 import { message } from "telegram/client/index.js";
 import { redisClient } from "../utils/redis.js";
 import { invokeNvidiaApi } from "./gemini/nvidia.js";
+import { invokeCustomOpenAI } from "./gemini/openai-compatible.js";
 
 export async function handleBtnsMediaHandler(
   chat,
@@ -41,41 +42,9 @@ export async function handleBtnsMediaHandler(
   // console.log("doing classification")
   // Check if Nvidia model is active
   const modelMode = getGlobalValue("model_mode");
-  if (modelMode !== "nvidia-pro") {
-    await client.sendMessage(chat, {
-      message: "Please switch to Funwalabot Pro model for image recognition using /set command.",
-      replyTo: msgId,
-    });
-    return;
-  }
 
 
-  if (modelMode === "nvidia-pro" && !isVideo) {
-    try {
-      // Download media buffer
-      const buffer = await client.downloadMedia(message);
-      // Convert buffer to base64 string
-      // console.log("message", message)
-      const base64String = `${buffer.toString("base64")}`;
-      // console.log("base64string:", base64String)
-      // Store base64 string in globalchat for later use
-      globalchat[userId].base64String = base64String;
-
-      const instruction = `Classify the image:`;
-
-      //send the response to the nvidia model
-      const response = await invokeNvidiaApi(instruction, base64String)
-      // console.log("response from nvidia:", response.choices[0].message)
-      await client.sendMessage(chat, {
-        message: response.choices[0].message.content || "Can't classify the image",
-        replyTo: msgId,
-
-      })
-      return
-    } catch (error) {
-      console.error("Error converting media to base64:", error);
-    }
-  }
+  // AI analysis moved to unified flow in classifyAI
 
 
   // // Convert image or video to base64 string if Nvidia Pro model and not video
@@ -111,11 +80,6 @@ export async function handleBtnsMediaHandler(
     //   Button.inline("Ask AI", Buffer.from(`ask-ai|${userId}`)),
     // ]);
     //do nothing for now I will do something later
-  } else if (!isVideo) {
-    // If not nvidia-pro and not video, add a button to inform user to switch model
-    buttons.push([
-      Button.inline("Switch to Nvidia Pro for AI", Buffer.from(`switch-nvidia-pro|${userId}`)),
-    ]);
   }
 
   const buttons2 = [

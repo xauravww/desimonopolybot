@@ -98,19 +98,7 @@ async function eventPrint(event) {
     queueRequest(handleBtnsMediaHandler, 2, chat, msgID, event.message, isVideo, sender.id, isVoiceOrAudio);
   }
 
-  if ((isNormalPhoto || isWebp || isVideo) && event.message.isPrivate && isSenderABot) {
-    // // Check if Nvidia model is active
-    // const modelMode = getGlobalValue("model_mode");
-    // if (modelMode !== "nvidia-pro") {
-    //   await client.sendMessage(chat, {
-    //     message: "Please switch to Nvidia Pro model for image recognition using /set command.",
-    //     replyTo: msgID,
-    //   });
-    //   return;
-    // }
-    // // If Nvidia model is active, proceed with handling image
-    queueRequest(handleBtnsMediaHandler, 2, chat, msgID, event.message, isVideo, sender.id, isVoiceOrAudio);
-  }
+  // Image handling removed; now flows to classifyAI for unified vision/text processing
 
   const allCommands = [
     '/feed', '/isign', '/vsign', '/gif', 'gif', '/fun', 'fun', '/ping', 'ping',
@@ -315,49 +303,54 @@ async function eventPrint(event) {
         return;
       }
       if (msgText.startsWith("🤫 a whisper has been sent")) return;
-      const voiceToggle = getGlobalValue("voice_toggle");
-      const loadingtext = voiceToggle
-        ? "🙊Speaking •၊၊||၊|။||||။၊|။• Hold On.."
-        : "✎Typing •၊၊||၊|။||||။၊|။•";
-      let msgToBeEditedId;
 
-      // If chat or msgId is null or invalid, skip sending loading message to avoid errors
-      let msgToBeEdited;
-      if (chat && msgID && typeof chat !== 'string' && typeof msgID !== 'string') {
-        msgToBeEdited = await client.sendMessage(chat, {
-          message: loadingtext,
-          replyTo: msgID,
-        });
-        msgToBeEditedId = msgToBeEdited.id;
-        console.log('Debug: Loading message sent in msgs.js, id:', msgToBeEditedId);
-        // Send typing indicator (dots animation)
+      // Start typing interval to keep indicator active during processing
+      const typingInterval = setInterval(async () => {
         if (chat) {
           try {
             await client.invoke(new Api.messages.SetTyping({
               peer: chat,
               action: new Api.SendMessageTypingAction()
             }));
-            console.log('Debug: Sending typing dots before classifyAI');
           } catch (typingErr) {
-            console.error('Debug: SetTyping failed in msgs.js:', typingErr);
+            console.error('SetTyping in interval failed:', typingErr);
           }
         }
-      } else {
-        msgToBeEditedId = null;
-        console.log('Debug: No loading/typing sent in msgs.js (invalid chat/msgID)');
+      }, 4000);
+
+      // Initial typing
+      if (chat) {
+        try {
+          await client.invoke(new Api.messages.SetTyping({
+            peer: chat,
+            action: new Api.SendMessageTypingAction()
+          }));
+          console.log('Debug: Initial typing sent before classifyAI');
+        } catch (typingErr) {
+          console.error('Initial SetTyping failed in msgs.js:', typingErr);
+        }
       }
+
       // Use AI-based classification function
       const { classifyAI } = await import("./Functions/classify-ai.js");
       console.log('Debug: Starting classifyAI');
-      const classification = await classifyAI(msgText, message, sender.id);
+      if (!msgText) {
+        clearInterval(typingInterval);
+        console.log('No text for classification, skipping');
+        return;
+      }
+      const classification = await classifyAI(msgText, message, sender.id, chat);
       const classificationPreview = typeof classification === 'string' ? classification.substring(0, 100) + '...' : JSON.stringify(classification, null, 2).substring(0, 100) + '...';
       console.log('Debug: classifyAI completed, classification:', typeof classification, classificationPreview);
       // console.log("classification mgs.js", classification)
-      if (!classification) return
+      if (!classification) {
+        clearInterval(typingInterval);
+        return;
+      }
       const flag = classification.endpoint;
       const translatedMsg = classification.message;
       const needsDownloading = classification.download;
-      queueRequest(replyWithCustomMessage, 1, chat, msgToBeEditedId, msgID, classification.response || classification)
+      queueRequest(replyWithCustomMessage, 1, chat, null, msgID, classification.response || classification, typingInterval)
 
       // console.log("flag",flag)
 

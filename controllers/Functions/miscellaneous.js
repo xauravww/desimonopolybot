@@ -45,15 +45,27 @@ export async function replyWithFun(chat, msgId, message, sender) {
     console.error("Error occurred while replying with fun message:", error);
   }
 }
-export async function replyWithCustomMessage(chat, msgToBeEditedId, msgId, classification) {
+export async function replyWithCustomMessage(chat, msgToBeEditedId, msgId, classification, typingInterval) {
   try {
+    // Clear typing interval
+    if (typingInterval) {
+      clearInterval(typingInterval);
+      console.log('Debug: Typing interval cleared in replyWithCustomMessage');
+    }
+
     const responseText = classification.response || classification;
     console.log('Debug: replyWithCustomMessage received classification, using responseText:', typeof responseText, responseText?.substring(0, 50) + '...');
     const html = converter.makeHtml(responseText);
-    await client.editMessage(chat, { text: html, message: msgToBeEditedId, replyTo: msgId, parseMode: "html" });
-    console.log('Debug: Message edited in replyWithCustomMessage');
+    // Send new message since no loading msg to edit
+    await client.sendMessage(chat, {
+      message: html,
+      replyTo: msgId,
+      parseMode: "html"
+    });
+    console.log('Debug: Response message sent in replyWithCustomMessage');
   } catch (error) {
     console.error("Error occurred while replying with message:", error);
+    if (typingInterval) clearInterval(typingInterval);
   }
 }
 export async function replyWithAbout(chat, msgId, message, sender) {

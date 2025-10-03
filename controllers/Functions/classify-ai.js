@@ -1,5 +1,7 @@
 import { getGlobalValue, getUserSpecificValue } from "../utils/global-context.js";
 import { gemini } from "./gemini/query_gemini-api.js";
+import { client } from "../../client-init.js";
+import { invokeCustomOpenAI } from "./gemini/openai-compatible.js";
 
 /**
  * AI-based message classification function.
@@ -12,13 +14,13 @@ import { gemini } from "./gemini/query_gemini-api.js";
 
 const globalchat = {}
 
-export async function classifyAI(text, message, userId) {
+export async function classifyAI(text, message, userId, chat) {
   // System prompt for classification
   const basePrompt = process.env.SYSTEM_INSTRUCTIONS_GEMINI
   const userGender = getUserSpecificValue(userId, "gender") || "male";
   const dynamicSystemInstruction = basePrompt ? `${basePrompt} ${userGender}` : userGender;
   const classificationPrompt = `
-You are a message classifier 
+You are a message classifier
 
 Classify the given message into one of the following endpoints based on its intent. Return only a JSON object in the format:
 
@@ -51,14 +53,52 @@ If the message is asking for code, explanations, or general knowledge, classify 
 `;
   //not using classification prompt , will use it in future , by default /ask will be called
 
-  if (!text) return
+  if (!text && !message) return
 
-  console.log('Debug: classifyAI calling gemini with text:', text);
-  const classificationResponse = await gemini(null, null, text, userId, false);
-  console.log('Debug: gemini returned from classifyAI:', typeof classificationResponse, classificationResponse?.substring(0, 100) + '...');
+  let prompt = text || "";
+  let imageDataUri = null;
+  let caption = text || message?.message || "";
+
+  // Detect if message has image (photo or image document)
+  if (message && (message.photo || (message.media && message.media.document && message.media.document.mimeType && message.media.document.mimeType.startsWith('image/')))) {
+    try {
+      // Send typing before download for vision
+      await client.invoke(new Api.messages.SetTyping({
+        peer: chat,
+        action: new Api.SendMessageTypingAction()
+      }));
+      const buffer = await client.downloadMedia(message);
+      let mimeType = 'image/jpeg';
+      if (message.media?.document?.mimeType) {
+        mimeType = message.media.document.mimeType;
+      } else if (message.photo) {
+        // For photos, assume jpeg or check sizes, but default jpeg
+        mimeType = 'image/jpeg';
+      }
+      const base64String = buffer.toString('base64');
+      imageDataUri = `data:${mimeType};base64,${base64String}`;
+      prompt = caption ? `Analyze this image based on the caption: ${caption}` : 'Analyze this image:';
+    } catch (err) {
+      console.error('Error downloading image in classifyAI:', err);
+      // Fallback to text-only if download fails
+    }
+  }
+
+  console.log('Debug: classifyAI preparing AI call, isVision:', !!imageDataUri, 'prompt length:', prompt.length);
+
+  // Call unified AI via openai-compatible (handles text or vision, backend fallback)
+  const responseData = await invokeCustomOpenAI(prompt, imageDataUri, userId, dynamicSystemInstruction);
+  const aiResponse = responseData.choices[0]?.message?.content || "Unable to process the request.";
+
+  console.log('Debug: AI response obtained in classifyAI:', aiResponse.substring(0, 100) + '...');
 
   // For now, treat as /ask and return response for editing
-  let classification = { endpoint: "/ask", message: text, download: false, response: classificationResponse };
+  let classification = {
+    endpoint: "/ask",
+    message: text || prompt,
+    download: false,
+    response: aiResponse
+  };
 
   return classification;
 }

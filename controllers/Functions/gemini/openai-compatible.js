@@ -11,14 +11,27 @@ const headers = {
 
 export async function invokeCustomOpenAI(inputText, imageB64, senderId, systemInstruction) {
   const historyStart = Date.now();
+  let base64Data = null;
+  let mimeType = 'image/jpeg';
   try {
     let userContent = inputText || "";
     let isMultimodal = false;
     if (imageB64) {
-      if (imageB64.length > 180000) {
-        throw new Error("To upload larger images, use a different method");
+      // Parse data URI to extract base64 and mimeType
+      const match = imageB64.match(/^data:([^;]+);base64,(.*)$/);
+      if (match) {
+        mimeType = match[1];
+        base64Data = match[2];
+      } else {
+        base64Data = imageB64; // Fallback if not data URI
       }
-      userContent = [{ type: "text", text: inputText || "What is in this image?" }, { type: "image_url", image_url: { url: `data:image/jpeg;base64,${imageB64}` } }];
+      const base64Length = Buffer.from(base64Data, 'base64').length; // Actual bytes
+      const openaiLimit = 20 * 1024 * 1024; // 20MB
+      if (base64Length > openaiLimit) {
+        console.log(`[OpenAI Proxy] Image too large for OpenAI (${base64Length} bytes), using Gemini directly`);
+        return await callGeminiVision(inputText || "Analyze this image:", base64Data, mimeType, senderId, systemInstruction);
+      }
+      userContent = [{ type: "text", text: inputText || "What is in this image?" }, { type: "image_url", image_url: { url: imageB64 } }];
       isMultimodal = true;
     }
 
@@ -71,14 +84,59 @@ export async function invokeCustomOpenAI(inputText, imageB64, senderId, systemIn
   } catch (error) {
     const totalErrorTime = Date.now() - historyStart;
     console.error(`[OpenAI Proxy] Error after ${totalErrorTime}ms:`, error.response?.data || error.message || error);
-    // Fallback to Gemini
+    // Fallback to Gemini with vision support if image present
     try {
-      const fallbackResponse = await handleGeminiQuery(inputText || "Describe image", senderId, systemInstruction || process.env.SYSTEM_INSTRUCTIONS_GEMINI);
-      console.log(`[OpenAI Proxy] Fallback Gemini success: ${fallbackResponse.responseText?.substring(0, 100)}...`);
-      return { choices: [{ message: { content: fallbackResponse.responseText } }] };
+      if (base64Data) {
+        console.log(`[OpenAI Proxy] Fallback to Gemini vision`);
+        return await callGeminiVision(inputText || "Analyze this image:", base64Data, mimeType, senderId, systemInstruction);
+      } else {
+        const fallbackResponse = await handleGeminiQuery(inputText || "What can you tell me?", senderId, systemInstruction || process.env.SYSTEM_INSTRUCTIONS_GEMINI);
+        console.log(`[OpenAI Proxy] Fallback Gemini success: ${fallbackResponse.responseText?.substring(0, 100)}...`);
+        return { choices: [{ message: { content: fallbackResponse.responseText } }] };
+      }
     } catch (fallbackError) {
       console.error("Fallback to Gemini failed:", fallbackError);
       throw new Error(`Primary API failed: ${error.message}. Fallback also failed: ${fallbackError.message}`);
     }
+  }
+}
+
+// Helper function for Gemini vision call
+async function callGeminiVision(prompt, base64Data, mimeType, senderId, systemInstruction) {
+  const userGender = getUserSpecificValue(senderId, "gender") || "male";
+  const dynamicSystemInstruction = process.env.SYSTEM_INSTRUCTIONS_GEMINI ? `${process.env.SYSTEM_INSTRUCTIONS_GEMINI} ${userGender}` : userGender;
+
+  const payload = {
+    contents: [{
+      parts: [
+        { text: prompt },
+        { inlineData: { mimeType, data: base64Data } }
+      ]
+    }],
+    generationConfig: {
+      maxOutputTokens: 512,
+      temperature: 1.0,
+      topP: 1.0
+    },
+    safetySettings: [
+      { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_MEDIUM_AND_ABOVE" },
+      { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_MEDIUM_AND_ABOVE" },
+      { category: "HARM_CATEGORY_SEXUALLY_EXPLICIT", threshold: "BLOCK_MEDIUM_AND_ABOVE" },
+      { category: "HARM_CATEGORY_DANGEROUS_CONTENT", threshold: "BLOCK_MEDIUM_AND_ABOVE" }
+    ]
+  };
+
+  const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${process.env.GEMINI_API_KEY}`;
+  const geminiHeaders = { "Content-Type": "application/json" };
+
+  const response = await axios.post(geminiUrl, payload, { headers: geminiHeaders, timeout: 30000 });
+
+  if (response.data.candidates && response.data.candidates[0] && response.data.candidates[0].content && response.data.candidates[0].content.parts && response.data.candidates[0].content.parts[0].text) {
+    const modelResponseText = response.data.candidates[0].content.parts[0].text;
+    // Add to history (text-only)
+    chatHistoryManager.addMessage(senderId, { role: "assistant", parts: [{ text: modelResponseText }] }, dynamicSystemInstruction);
+    return { choices: [{ message: { content: modelResponseText } }] };
+  } else {
+    throw new Error("Invalid Gemini response format");
   }
 }
