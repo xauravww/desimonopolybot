@@ -101,7 +101,8 @@ async function eventPrint(event) {
   // Image handling removed; now flows to classifyAI for unified vision/text processing
 
   const allCommands = [
-    '/feed', '/isign', '/vsign', '/gif', 'gif', '/fun', 'fun', '/ping', 'ping',
+    // '/feed', '/isign', '/vsign', // Commented out: will be uncommented if needed in future
+    '/gif', 'gif', '/fun', 'fun', '/ping', 'ping',
     '/userid', 'userid', '/stop', 'stop', '/ask', 'ask', '/gen', '/song',
     '/lyrics', 'lyrics', '/about', 'about', '/start', 'start', '/help', 'help',
     '/set', 'set', '/cgender'
@@ -120,15 +121,15 @@ async function eventPrint(event) {
   }
 
   // **Direct Command Handlers**
-  if (msgText.startsWith("/feed")) {
-    queueRequest(handleFeed, 4, msgText.replace("/feed", ""), message, msgID, chat, sender.id);
-  }
-  if (msgText.startsWith("/isign")) {
-    queueRequest(handleImage, 4, msgText.replace("/isign", ""), message, msgID, chat, sender.id);
-  }
-  if (msgText.startsWith("/vsign")) {
-    queueRequest(handleVideo, 4, chat, msgID, message, msgText.replace("/vsign", ""), sender.id);
-  }
+  // if (msgText.startsWith("/feed")) {
+  //   queueRequest(handleFeed, 4, msgText.replace("/feed", ""), message, msgID, chat, sender.id);
+  // }
+  // if (msgText.startsWith("/isign")) {
+  //   queueRequest(handleImage, 4, msgText.replace("/isign", ""), message, msgID, chat, sender.id);
+  // }
+  // if (msgText.startsWith("/vsign")) {
+  //   queueRequest(handleVideo, 4, chat, msgID, message, msgText.replace("/vsign", ""), sender.id);
+  // }
   if (msgText.startsWith("/gif")) {
     queueRequest(replyWithRandomGif, 5, chat, msgID);
   }
