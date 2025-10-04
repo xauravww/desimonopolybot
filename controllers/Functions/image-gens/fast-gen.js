@@ -1,5 +1,6 @@
 import { client } from "../../../client-init.js";
 import axios from "axios";
+import { generateImageNuelink } from "./nuelink-gen.js";
 
 import fs from "fs";
 import path from "path";
@@ -27,44 +28,12 @@ export async function generateImage4(userId, chat, msgId, message, initialMessag
 
 
 
-        const apiData = {
-            "prompt": message.replace("/\/gen", ""),
-        }
+        const prompt = message.replace("/\/gen", "");
+        const imageBuffer = await generateImageNuelink(prompt);
 
-        let response;
-
-        // Using correct API endpoint based on modelVersion
-        const url = process.env.FAST_GEN_ENDPOINT;
-
-        response = await axios.post(url, apiData, {
-            headers: {
-                'Content-Type': 'application/json',
-            }
-        });
-        const imgUrl = response?.data?.data?.imageUrl
-        // if (imgUrl) {
-        //     await client.sendFile(chat, {
-        //         file: imgUrl,
-        //         caption: `<code>${apiData.prompt}</code>`,
-        //         replyTo: msgId,
-        //         parseMode: "md2",
-        //     });
-        // }
-
-
-
-        let resp2 = await axios.get(imgUrl, {
-            headers: {
-              'Content-Type': 'application/json',
-            },
-            responseType: 'arraybuffer',
-          });
-      
-          // Log the response to check if it contains valid data
-          // // console.log("API response length:", response.data.byteLength);
-          if (resp2.data.byteLength === 0) {
+        if (imageBuffer.length === 0) {
             throw new Error("Received empty image data.");
-          }
+        }
       
        
       
@@ -74,9 +43,9 @@ export async function generateImage4(userId, chat, msgId, message, initialMessag
           }
       
           const tempImagePath = path.join(tempDir, `${userId}.png`);
-          
+  
           // Ensure the buffer is correctly written as an image file
-          fs.writeFileSync(tempImagePath, Buffer.from(resp2.data));
+          fs.writeFileSync(tempImagePath, imageBuffer);
           // await client.editMessage(chat, {
           //   message: initialMessageId,
           //   text: `Image generation complete!`,
@@ -84,7 +53,7 @@ export async function generateImage4(userId, chat, msgId, message, initialMessag
           await client.deleteMessages(chat, [initialMessageId,initialMessage], {revoke:true});
           await client.sendFile(chat, {
             file: tempImagePath,
-            caption: `<code>${apiData.prompt}</code>`,
+            caption: `<code>${prompt}</code>`,
             replyTo: msgId,
             parseMode: "html",
           });

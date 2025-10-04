@@ -17,6 +17,26 @@ const __dirname = path.dirname(__filename);
 // Global variable to hold all chat-related data
 const globalchat = {};
 
+// Predefined styles for image generation
+const predefinedStyles = [
+  "Cyberpunk", "Anime", "Old Drawing", "Renaissance Painting",
+  "Cartoon", "Cute Creature", "Abstract Painting", "Dark",
+  "Fantasy", "3D Origami", "3D Hologram", "Pop Art",
+  "Pixel World", "Manga", "Fantasy World", "Vintage"
+];
+
+// Function to create style selection buttons
+function createStyleButtons(userId) {
+  const buttons = [];
+  for (let i = 0; i < predefinedStyles.length; i += 4) {
+    const row = predefinedStyles.slice(i, i + 4).map(style =>
+      Button.inline(style, Buffer.from(`${style}|${userId}`))
+    );
+    buttons.push(row);
+  }
+  return buttons;
+}
+
 // Function to initiate the image generation process with buttons
 export async function genButtons(userId, chat, msgId, message) {
   // Store data in the globalchat variable
@@ -31,8 +51,8 @@ export async function genButtons(userId, chat, msgId, message) {
   // Create buttons with a reference to the stored userId
   const buttons = [
     [
-      Button.inline("Fast Gen", Buffer.from(`flux-schnell|${userId}`)),
-      Button.inline("Slow Gen", Buffer.from(`replicate-gen|${userId}`)),
+      Button.inline("Fast Gen", Buffer.from(`select-style-flux-schnell|${userId}`)),
+      Button.inline("Slow Gen", Buffer.from(`select-style-replicate-gen|${userId}`)),
     ],
     // [Button.inline("Multiple Gen", Buffer.from(`speed-gen|${userId}`))] // Will update this one after bug fixes
   ];
@@ -92,20 +112,73 @@ if(!originalUserId && action) return
   // console.log("Message retrieved:", message);
 
   switch (action) {
-    case "flux-schnell":
-      // console.log("flux-schnell button clicked");
+    // Handle style selection
+    default:
+      if (predefinedStyles.includes(action)) {
+        const selectedModel = globalchat[originalUserId]?.selectedModel;
+        const selectedStyle = action;
+
+        if (!selectedModel) {
+          await client.sendMessage(chat, {
+            message: "Please select a model first.",
+            replyTo: msgId,
+          });
+          return;
+        }
+
+        // Update message to show generation in progress
+        client.editMessage(chat, {
+          message: parseInt(globalchat[originalUserId]?.initialMsgId),
+          text: `Generating image in ${selectedStyle} style, please wait...`,
+          parseMode: "md2",
+        });
+
+        // Call the appropriate generation function based on selected model
+        if (selectedModel === "flux-schnell") {
+          await generateImage4(
+            originalUserId,
+            chat,
+            msgId,
+            message.replace(/\/gen/, ""),
+            parseInt(globalchat[originalUserId]?.initialMsgId),
+            selectedStyle
+          );
+        } else if (selectedModel === "replicate-gen") {
+          await genImage4(
+            originalUserId,
+            chat,
+            msgId,
+            message.replace(/\/gen/, ""),
+            parseInt(globalchat[originalUserId]?.initialMsgId),
+            selectedStyle
+          );
+        }
+        break;
+      }
+      // Fall through to other cases
+
+    case "select-style-flux-schnell":
+      // Store selected model and show style selection
+      globalchat[originalUserId].selectedModel = "flux-schnell";
+      const fluxStyleButtons = createStyleButtons(originalUserId);
       client.editMessage(chat, {
         message: parseInt(globalchat[originalUserId]?.initialMsgId),
-        text: `Replying you with an image , please wait ...`,
+        text: `Please select a style for your image:`,
+        buttons: fluxStyleButtons,
         parseMode: "md2",
       });
-      await generateImage4(
-        originalUserId,
-        chat,
-        msgId,
-        message.replace(/\/gen/, ""),
-        parseInt(globalchat[originalUserId]?.initialMsgId)
-      );
+      break;
+
+    case "select-style-replicate-gen":
+      // Store selected model and show style selection
+      globalchat[originalUserId].selectedModel = "replicate-gen";
+      const replicateStyleButtons = createStyleButtons(originalUserId);
+      client.editMessage(chat, {
+        message: parseInt(globalchat[originalUserId]?.initialMsgId),
+        text: `Please select a style for your image:`,
+        buttons: replicateStyleButtons,
+        parseMode: "md2",
+      });
       break;
 
     case "speed-gen":

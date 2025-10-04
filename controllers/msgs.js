@@ -20,6 +20,7 @@ import { replyWithYtdlDownloadButtons } from "./Functions/image-gens/ytdlmp3-han
 import { getGlobalValue, setGlobalObject, setGlobalValue, setUserSpecificValue, getUserSpecificValue } from "./utils/global-context.js";
 import geminiChatHistoryManager from "./Functions/gemini/geminiChatHistoryManager.js";
 import chatHistoryManager from "./Functions/gemini/chatHistoryManager.js";
+import { searchQuery } from "./Functions/search.js";
 
 // Queue for incoming events
 const priorityQueue = [];
@@ -105,7 +106,7 @@ async function eventPrint(event) {
     '/gif', 'gif', '/fun', 'fun', '/ping', 'ping',
     '/userid', 'userid', '/stop', 'stop', '/ask', 'ask', '/gen', '/song',
     '/lyrics', 'lyrics', '/about', 'about', '/start', 'start', '/help', 'help',
-    '/set', 'set', '/cgender'
+    '/set', 'set', '/cgender', '/search'
   ];
 
   // Function to check if the message text starts with any command
@@ -166,6 +167,17 @@ async function eventPrint(event) {
       });
     } else {
       queueRequest(songDownloader, 1, chat, msgID, msgText);
+    }
+  }
+  if (msgText.startsWith("/search")) {
+    if (msgText.trim() === "/search") {
+      await client.sendMessage(chat, {
+        message: "Please provide a query with /search command. Example: /search artificial intelligence",
+        replyTo: msgID,
+      });
+    } else {
+      const query = msgText.replace("/search ", "").trim();
+      queueRequest(searchQuery, 3, chat, msgID, query, sender.id);
     }
   }
   if (msgText.startsWith("/lyrics") || msgText.startsWith("lyrics")) {
@@ -299,6 +311,8 @@ async function eventPrint(event) {
 
   // **Catch-All Section (N8N Flags)**
   if (!startsWithAnyCommand(msgText, allCommands)) {
+    let typingInterval;
+    console.log('Debug: Typing interval declared outside');
     try {
       if(!event.isPrivate && !event.message.mentioned){
         return;
@@ -306,7 +320,7 @@ async function eventPrint(event) {
       if (msgText.startsWith("🤫 a whisper has been sent")) return;
 
       // Start typing interval to keep indicator active during processing
-      const typingInterval = setInterval(async () => {
+      typingInterval = setInterval(async () => {
         if (chat) {
           try {
             await client.invoke(new Api.messages.SetTyping({
@@ -333,16 +347,18 @@ async function eventPrint(event) {
       }
 
       // Use AI-based classification function
-      const { classifyAI } = await import("./Functions/classify-ai.js");
-      console.log('Debug: Starting classifyAI');
-      if (!msgText) {
+      const { enhancedClassifyAI } = await import("./Functions/classify-ai.js");
+      console.log('Debug: Starting enhancedClassifyAI');
+      const hasImage = event?.message?.photo || (event?.message?.media?.document?.mimeType?.startsWith('image/'));
+      if (!msgText && !hasImage) {
         clearInterval(typingInterval);
-        console.log('No text for classification, skipping');
+        console.log('No text or image for classification, skipping');
         return;
       }
-      const classification = await classifyAI(msgText, message, sender.id, chat);
+      console.log('Agent invoked for message:', msgText.substring(0, 50));
+      const classification = await enhancedClassifyAI(msgText, message, sender.id, chat);
       const classificationPreview = typeof classification === 'string' ? classification.substring(0, 100) + '...' : JSON.stringify(classification, null, 2).substring(0, 100) + '...';
-      console.log('Debug: classifyAI completed, classification:', typeof classification, classificationPreview);
+      console.log('Debug: enhancedClassifyAI completed, classification:', typeof classification, classificationPreview);
       // console.log("classification mgs.js", classification)
       if (!classification) {
         clearInterval(typingInterval);
@@ -351,6 +367,18 @@ async function eventPrint(event) {
       const flag = classification.endpoint;
       const translatedMsg = classification.message;
       const needsDownloading = classification.download;
+
+      if (flag === "/agent" && classification.mediaFiles && classification.mediaFiles.length > 0) {
+        for (const filePath of classification.mediaFiles) {
+          try {
+            await client.sendFile(chat, { file: filePath, replyTo: msgID });
+            console.log('Sent media file:', filePath);
+          } catch (err) {
+            console.error('Error sending media file:', filePath, err);
+          }
+        }
+      }
+
       queueRequest(replyWithCustomMessage, 1, chat, null, msgID, classification.response || classification, typingInterval)
 
       // console.log("flag",flag)
@@ -394,6 +422,10 @@ async function eventPrint(event) {
       // }
     } catch (error) {
       console.error("Error in AI-based message classification:", error);
+      if (typingInterval) {
+        clearInterval(typingInterval);
+        console.log('Debug: Clearing typing on error');
+      }
       // Error handling remains unchanged; omitted for brevity
     }
   }

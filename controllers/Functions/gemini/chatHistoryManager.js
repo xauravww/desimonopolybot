@@ -8,18 +8,23 @@ function calculateTokenCount(text) {
 
 // Function to prune history if it exceeds the token limit
 function pruneHistory(history) {
+  // Cap to last 10 messages + system (total 11)
+  if (history.length > 11) {
+    history.splice(1, history.length - 11);
+  }
+
   // Calculate total token count including system prompt
   let tokenCount = history.reduce((sum, msg) => {
     const text = msg.parts ? (msg.parts[0]?.text || "") : (msg.content || "");
     return sum + calculateTokenCount(text);
   }, 0);
 
-  // Prune only messages after the first (system prompt)
+  // Prune only messages after the first (system prompt) if still over token limit
   while (tokenCount > TOKEN_LIMIT && history.length > 1) {
-    const removedMsg = history[1]; // second message
+    const removedMsg = history[1]; // oldest non-system
     const text = removedMsg.parts ? (removedMsg.parts[0]?.text || "") : (removedMsg.content || "");
     tokenCount -= calculateTokenCount(text);
-    history.splice(1, 1); // remove second message
+    history.splice(1, 1);
   }
 }
 

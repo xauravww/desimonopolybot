@@ -1,5 +1,6 @@
 import { client } from "../../../client-init.js";
 import axios from "axios";
+import { generateImageNuelink } from "./nuelink-gen.js";
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -10,7 +11,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 // Function to send POST request to FluxImageGenerator API and send converted image
-export async function genImage4(userId, chat, msgId, message,initialMessageId) {
+export async function genImage4(userId, chat, msgId, message, initialMessageId, style = null) {
   console.table(JSON.stringify(userId, chat, msgId, message));
 
   try {
@@ -22,29 +23,11 @@ export async function genImage4(userId, chat, msgId, message,initialMessageId) {
 
     // console.log("Initial message sent: Image generation is underway.");
 
-    // Define the POST request body based on the provided prompt and settings
-    const prompt = message.replace(/\/gen3/, ""); // Remove the command from the message
-    const bodyData = {
-      aspect_ratio: "1:1",
-      output_quality: 100,
-      prompt: prompt.trim(),
-      version: process.env.REPLICATE_API_VERSION
-    };
- 
-    // Send POST request to FluxImageGenerator API
-    const response = await axios.post(process.env.REPLICATE_API_ENDPOINT, bodyData, {
-      headers: {
-        "Content-Type": "application/json",
-      },
-    });
+    // Define the prompt
+    const prompt = message.replace(/\/gen3/, "").trim(); // Remove the command from the message
 
-    // Extract the image URL from the response
-    const imageUrl = response.data.data[0];
-    // console.log("Image URL received:", imageUrl);
-
-    // Fetch the image from the URL and store it in a buffer
-    const imageResponse = await axios.get(imageUrl, { responseType: "arraybuffer" });
-    const imageBuffer = Buffer.from(imageResponse.data, "binary");
+    // Generate image using Nuelink
+    const imageBuffer = await generateImageNuelink(prompt, style);
 
     // Use sharp to convert the image to PNG or JPG (you can change this based on preference)
     const convertedImageBuffer = await sharp(imageBuffer).png().toBuffer();  // Convert to PNG
