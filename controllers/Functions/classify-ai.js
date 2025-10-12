@@ -1,11 +1,10 @@
-import { getGlobalValue, getUserSpecificValue } from "../utils/global-context.js";
-import { gemini } from "./gemini/query_gemini-api.js";
+import { getUserSpecificValue } from "../utils/global-context.js";
 import { client } from "../../client-init.js";
 import { Api } from "telegram";
 import sharp from 'sharp';
 import { invokeCustomOpenAI } from "./gemini/openai-compatible.js";
 import chatHistoryManager from "./gemini/chatHistoryManager.js";
-import { tools, imageGenTool, downloadSongTool, getRandomGifTool, searchLyricsTool, getUserIdTool, analyzeImageTool, webSearchTool } from "../../tools/agent-tools.js";
+import { tools, imageGenTool, downloadSongTool, getRandomGifTool, searchLyricsTool, analyzeImageTool, webSearchTool } from "../../tools/agent-tools.js";
 
 /**
  * AI-based message classification function.
@@ -16,14 +15,11 @@ import { tools, imageGenTool, downloadSongTool, getRandomGifTool, searchLyricsTo
  * @returns {Promise<{endpoint: string, message: string, download: boolean}>}
  */
 
-const globalchat = {}
-
 const toolWrappers = {
   image_gen: imageGenTool,
   download_song: downloadSongTool,
   get_random_gif: getRandomGifTool,
   search_lyrics: searchLyricsTool,
-  get_user_id: (args, contextUserId) => ({ success: true, result: contextUserId.toString() }), // Special case, ignore args
   analyze_image: analyzeImageTool,
   web_search: webSearchTool
 };
@@ -31,14 +27,11 @@ const toolWrappers = {
 export async function enhancedClassifyAI(text, message, userId, chat, imageBase64 = null) {
   if (!text && !message && !imageBase64) return { endpoint: "/agent", response: "No input provided.", mediaFiles: [] };
 
-  const personality = process.env.AI_PERSONALITY || "friendly";
+  // Use ONLY the OpenAI system prompt from environment, append user gender
   const userGender = getUserSpecificValue(userId, "gender") || "male";
-  const conversationalPrompt = personality === "friendly" ?
-    `You are a friendly, witty AI companion named Alex. Respond casually like a human friend—use emojis, short sentences, ask questions to engage. When using tools, explain results naturally (e.g., 'I found this song for you! 🎵'). Reference chat history for context.` :
-    `You are a ${personality} AI assistant. Respond in a ${personality} tone, using appropriate language and style.`;
-  const basePrompt = process.env.SYSTEM_INSTRUCTIONS_GEMINI;
-  const dynamicSystemInstruction = basePrompt ? `${basePrompt} ${userGender}` : userGender;
-  const agentSystem = `${dynamicSystemInstruction}\n\n${conversationalPrompt}\n\nYou are a helpful AI agent with access to tools. When you have executed tools, respond naturally based on the tool results in the conversation history. Strictly do not invoke the analyze_image tool unless the user has provided an image or explicitly requested image analysis. For text-only queries, do not use image analysis tools. Focus on answering the user's original question using the tool results. Invoke tools via function calls when they are needed to complete the request effectively.`;
+  const agentSystem = process.env.CUSTOM_OPENAI_SYSTEM_PROMPT 
+    ? `${process.env.CUSTOM_OPENAI_SYSTEM_PROMPT} ${userGender}` 
+    : `You are a helpful AI assistant. ${userGender}`;
   console.log('[DEBUG] Constructed agentSystem prompt:', agentSystem);
 
   let currentPrompt = text || "";
@@ -204,6 +197,12 @@ export async function enhancedClassifyAI(text, message, userId, chat, imageBase6
         finalText = finalAiResp.content || (finalAiResp.choices && finalAiResp.choices[0]?.message?.content) || 'Unable to process the request.';
         console.log('[DEBUG] AI response content:', finalText);
       } else {
+        console.log('[DEBUG] aiResp structure:', {
+          hasContent: !!aiResp.content,
+          hasChoices: !!aiResp.choices,
+          contentPreview: aiResp.content?.substring(0, 50),
+          choicesContentPreview: aiResp.choices?.[0]?.message?.content?.substring(0, 50)
+        });
         finalText = aiResp.content || (aiResp.choices && aiResp.choices[0]?.message?.content) || 'Unable to process the request.';
         console.log('[DEBUG] AI response content:', finalText);
       }
@@ -215,7 +214,7 @@ export async function enhancedClassifyAI(text, message, userId, chat, imageBase6
 
   // Encourage follow-up if appropriate
   if (finalText && !finalText.includes('?') && !finalText.endsWith('!')) {
-    finalText += ' What do you think?';
+    finalText += ' ';
   }
 
   if (!finalText) {
@@ -225,6 +224,21 @@ export async function enhancedClassifyAI(text, message, userId, chat, imageBase6
   chatHistoryManager.addMessage(userId, { role: "assistant", parts: [{ text: finalText }] }, agentSystem);
 
   console.log('Debug: enhancedClassifyAI final response:', finalText.substring(0, 100) + '...');
+  
+  // Check if we're returning duplicated content
+  if (finalText.length > 50) {
+    const words = finalText.split(' ');
+    if (words.length > 6) {
+      const firstQuarter = words.slice(0, Math.floor(words.length / 4)).join(' ');
+      const secondQuarter = words.slice(Math.floor(words.length / 4), Math.floor(words.length / 2)).join(' ');
+      
+      if (firstQuarter === secondQuarter && firstQuarter.length > 10) {
+        console.log(`[ClassifyAI] WARNING: Returning duplicated content!`);
+        console.log(`[ClassifyAI] Full response: "${finalText}"`);
+        console.log(`[ClassifyAI] This suggests the duplication is coming from the AI API response itself`);
+      }
+    }
+  }
 
   return { endpoint: "/agent", response: finalText, mediaFiles };
 }
