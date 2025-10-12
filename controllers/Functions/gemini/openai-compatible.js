@@ -100,9 +100,9 @@ function cleanResponseContent(content) {
   cleaned = cleaned.replace(/Answer:\s*/g, '');
   cleaned = cleaned.replace(/Response:\s*/g, '');
   
-  // Remove reasoning patterns
+  // Remove reasoning patterns but preserve numbered lists
   cleaned = cleaned.replace(/Step \d+:.*?(?=\n|$)/g, '');
-  cleaned = cleaned.replace(/\d+\.\s+.*?(?=\n|$)/g, '');
+  // Don't remove numbered lists like "1. **Page Title/Topic**:" - these are part of structured responses
   cleaned = cleaned.replace(/Therefore,.*?(?=\n|$)/g, '');
   cleaned = cleaned.replace(/In conclusion,.*?(?=\n|$)/g, '');
   cleaned = cleaned.replace(/To summarize,.*?(?=\n|$)/g, '');
@@ -223,6 +223,7 @@ export async function invokeCustomOpenAI(inputText, imageB64, senderId, systemIn
   const historyStart = Date.now();
   let base64Data = null;
   let mimeType = 'image/jpeg';
+  const isBackground = senderId === null || senderId === undefined;
   
   try {
     // Validate and sanitize input
@@ -253,7 +254,7 @@ export async function invokeCustomOpenAI(inputText, imageB64, senderId, systemIn
       }
       
       userContent = [
-        { type: "text", text: sanitizedInput || "What is in this image?" }, 
+        { type: "text", text: sanitizedInput || "What is in this image?" },
         { type: "image_url", image_url: { url: imageB64 } }
       ];
       isMultimodal = true;
@@ -286,21 +287,25 @@ export async function invokeCustomOpenAI(inputText, imageB64, senderId, systemIn
       }
     }
 
-    console.log(`[OpenAI Proxy] Start: senderId=${senderId}, inputLength=${sanitizedInput.length}, multimodal=${isMultimodal}`);
+    console.log(`[OpenAI Proxy] Start: senderId=${senderId}, inputLength=${sanitizedInput.length}, multimodal=${isMultimodal}, background=${isBackground}`);
     
-    // Clean any corrupted history before proceeding
-    chatHistoryManager.cleanCorruptedHistory(senderId);
-    
-    // Get chat history BEFORE adding the new user message
-    const chatHistories = chatHistoryManager.getHistory(senderId, dynamicSystemInstruction);
-    const historyTime = Date.now() - historyStart;
-    console.log(`[OpenAI Proxy] History loaded in ${historyTime}ms, messages=${chatHistories.length}`);
+    // For background tasks, skip history management
+    let chatHistories = [];
+    if (!isBackground) {
+      // Clean any corrupted history before proceeding
+      chatHistoryManager.cleanCorruptedHistory(senderId);
+      
+      // Get chat history BEFORE adding the new user message
+      chatHistories = chatHistoryManager.getHistory(senderId, dynamicSystemInstruction);
+      const historyTime = Date.now() - historyStart;
+      console.log(`[OpenAI Proxy] History loaded in ${historyTime}ms, messages=${chatHistories.length}`);
+    }
 
     // Create clean message format for OpenAI API
     const messages = [];
     
     // Add system message
-    if (chatHistories.length > 0 && chatHistories[0].role === "system") {
+    if (!isBackground && chatHistories.length > 0 && chatHistories[0].role === "system") {
       messages.push({
         role: "system",
         content: chatHistories[0].content || dynamicSystemInstruction
@@ -321,16 +326,18 @@ export async function invokeCustomOpenAI(inputText, imageB64, senderId, systemIn
       }
     }
 
-    // Add conversation history (skip system message, limit to last 10 exchanges)
-    const conversationHistory = chatHistories.slice(1).slice(-20); // Last 20 messages (10 exchanges)
+    // Add conversation history (skip system message, limit to last 10 exchanges) - only for non-background
+    if (!isBackground) {
+      const conversationHistory = chatHistories.slice(1).slice(-20); // Last 20 messages (10 exchanges)
 
-    for (const msg of conversationHistory) {
-      const cleanContent = msg.content || (msg.parts?.[0]?.text || "");
-      if (cleanContent.trim()) {
-        messages.push({
-          role: msg.role,
-          content: cleanContent.trim()
-        });
+      for (const msg of conversationHistory) {
+        const cleanContent = msg.content || (msg.parts?.[0]?.text || "");
+        if (cleanContent.trim()) {
+          messages.push({
+            role: msg.role,
+            content: cleanContent.trim()
+          });
+        }
       }
     }
 
@@ -340,13 +347,15 @@ export async function invokeCustomOpenAI(inputText, imageB64, senderId, systemIn
       content: userContent
     });
 
-    // Store the user message in history (text-only for consistency)
-    const userMessageForHistory = {
-      role: "user",
-      content: sanitizedInput || "Describe image",
-      parts: [{ text: sanitizedInput || "Describe image" }]
-    };
-    chatHistoryManager.addMessage(senderId, userMessageForHistory, dynamicSystemInstruction);
+    // Store the user message in history (text-only for consistency) - only for non-background
+    if (!isBackground) {
+      const userMessageForHistory = {
+        role: "user",
+        content: sanitizedInput || "Describe image",
+        parts: [{ text: sanitizedInput || "Describe image" }]
+      };
+      chatHistoryManager.addMessage(senderId, userMessageForHistory, dynamicSystemInstruction);
+    }
 
     const payloadStart = Date.now();
     const payload = {
@@ -395,13 +404,15 @@ export async function invokeCustomOpenAI(inputText, imageB64, senderId, systemIn
         args: JSON.parse(tc.function.arguments)
       }));
       
-      // Store assistant response in history
-      const assistantMessage = {
-        role: "assistant",
-        content: content,
-        parts: [{ text: content }]
-      };
-      chatHistoryManager.addMessage(senderId, assistantMessage, dynamicSystemInstruction);
+      // Store assistant response in history - only for non-background
+      if (!isBackground) {
+        const assistantMessage = {
+          role: "assistant",
+          content: content,
+          parts: [{ text: content }]
+        };
+        chatHistoryManager.addMessage(senderId, assistantMessage, dynamicSystemInstruction);
+      }
       
       console.log(`[OpenAI Proxy] Tool calls detected: ${toolCalls.length}`);
       return { content, tool_calls: toolCalls };
@@ -414,45 +425,51 @@ export async function invokeCustomOpenAI(inputText, imageB64, senderId, systemIn
       console.log(`[OpenAI Proxy] 1. RAW API RESPONSE (${rawContent.length} chars):`);
       console.log(`[OpenAI Proxy] RAW CONTENT: "${rawContent}"`);
       
-      // Detect and handle API-level duplication
-      let afterDuplicationCheck = detectAndFixDuplication(rawContent);
-      console.log(`[OpenAI Proxy] 2. AFTER DUPLICATION CHECK (${afterDuplicationCheck.length} chars):`);
-      console.log(`[OpenAI Proxy] DEDUP CONTENT: "${afterDuplicationCheck}"`);
+      let finalContent = rawContent;
       
-      // Aggressively clean reasoning artifacts and formatting (reasoning enabled but content stripped)
-      let afterBasicCleaning = cleanResponseContent(afterDuplicationCheck);
-      console.log(`[OpenAI Proxy] 3. AFTER BASIC CLEANING (${afterBasicCleaning.length} chars):`);
-      console.log(`[OpenAI Proxy] CLEANED CONTENT: "${afterBasicCleaning}"`);
-      
-      // Conditional reasoning stripping based on config
-      let finalContent = reasoning && reasoning.exclude ? stripReasoningContent(afterBasicCleaning) : afterBasicCleaning;
-      console.log(`[OpenAI Proxy] 4. AFTER REASONING HANDLING (${finalContent.length} chars):`);
-      console.log(`[OpenAI Proxy] FINAL EXTRACTED: "${finalContent}"`);
-      
-      // Validate final content
-      if (!finalContent || finalContent.trim().length === 0) {
-        console.log(`[OpenAI Proxy] 5. CONTENT VALIDATION: Empty content detected, using fallback`);
-        finalContent = "I apologize, but I couldn't generate a proper response. Please try again.";
+      if (!isBackground) {
+        // Detect and handle API-level duplication
+        let afterDuplicationCheck = detectAndFixDuplication(rawContent);
+        console.log(`[OpenAI Proxy] 2. AFTER DUPLICATION CHECK (${afterDuplicationCheck.length} chars):`);
+        console.log(`[OpenAI Proxy] DEDUP CONTENT: "${afterDuplicationCheck}"`);
+        
+        // Aggressively clean reasoning artifacts and formatting (reasoning enabled but content stripped)
+        let afterBasicCleaning = cleanResponseContent(afterDuplicationCheck);
+        console.log(`[OpenAI Proxy] 3. AFTER BASIC CLEANING (${afterBasicCleaning.length} chars):`);
+        console.log(`[OpenAI Proxy] CLEANED CONTENT: "${afterBasicCleaning}"`);
+        
+        // Conditional reasoning stripping based on config
+        finalContent = reasoning && reasoning.exclude ? stripReasoningContent(afterBasicCleaning) : afterBasicCleaning;
+        console.log(`[OpenAI Proxy] 4. AFTER REASONING HANDLING (${finalContent.length} chars):`);
+        console.log(`[OpenAI Proxy] FINAL EXTRACTED: "${finalContent}"`);
+        
+        // Validate final content
+        if (!finalContent || finalContent.trim().length === 0) {
+          console.log(`[OpenAI Proxy] 5. CONTENT VALIDATION: Empty content detected, using fallback`);
+          finalContent = "I apologize, but I couldn't generate a proper response. Please try again.";
+        } else {
+          console.log(`[OpenAI Proxy] 5. CONTENT VALIDATION: Content is valid`);
+        }
+        
+        // Enforce length limits
+        if (finalContent.length > 500) {
+          console.log(`[OpenAI Proxy] 6. LENGTH CHECK: Response too long (${finalContent.length} chars), truncating...`);
+          finalContent = truncateResponse(finalContent, 450);
+          console.log(`[OpenAI Proxy] TRUNCATED TO: "${finalContent}"`);
+        } else {
+          console.log(`[OpenAI Proxy] 6. LENGTH CHECK: Response within limits (${finalContent.length} chars)`);
+        }
+        
+        // Store response in history
+        const assistantMessage = {
+          role: "assistant",
+          content: finalContent,
+          parts: [{ text: finalContent }]
+        };
+        chatHistoryManager.addMessage(senderId, assistantMessage, dynamicSystemInstruction);
       } else {
-        console.log(`[OpenAI Proxy] 5. CONTENT VALIDATION: Content is valid`);
+        console.log(`[OpenAI Proxy] Background mode: Skipping processing, using raw content (${rawContent.length} chars)`);
       }
-      
-      // Enforce length limits
-      if (finalContent.length > 500) {
-        console.log(`[OpenAI Proxy] 6. LENGTH CHECK: Response too long (${finalContent.length} chars), truncating...`);
-        finalContent = truncateResponse(finalContent, 450);
-        console.log(`[OpenAI Proxy] TRUNCATED TO: "${finalContent}"`);
-      } else {
-        console.log(`[OpenAI Proxy] 6. LENGTH CHECK: Response within limits (${finalContent.length} chars)`);
-      }
-      
-      // Store response in history
-      const assistantMessage = {
-        role: "assistant",
-        content: finalContent,
-        parts: [{ text: finalContent }]
-      };
-      chatHistoryManager.addMessage(senderId, assistantMessage, dynamicSystemInstruction);
 
       // Update API response with content
       apiResponse.choices[0].message = {
@@ -470,8 +487,8 @@ export async function invokeCustomOpenAI(inputText, imageB64, senderId, systemIn
     const totalErrorTime = Date.now() - historyStart;
     console.error(`[OpenAI Proxy] Error after ${totalErrorTime}ms:`, error.response?.data || error.message || error);
     
-    // Clear potentially corrupted history on repeated failures
-    if (error.message?.includes('duplication') || error.message?.includes('corrupted')) {
+    // Clear potentially corrupted history on repeated failures - only for non-background
+    if (!isBackground && (error.message?.includes('duplication') || error.message?.includes('corrupted'))) {
       console.log(`[OpenAI Proxy] Clearing potentially corrupted history for ${senderId}`);
       chatHistoryManager.clearHistory(senderId);
     }

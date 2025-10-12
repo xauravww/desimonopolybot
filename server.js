@@ -11,6 +11,9 @@ import { client, connectClient } from "./client-init.js";
 import { eventPrint } from "./controllers/msgs.js";
 import { handleSongSelection } from "./controllers/Functions/yt2mp3/song.js";
 import { handleToolConfirmation } from "./controllers/Functions/classify-ai.js";
+import { handleFullContent, handleLinksOnly, handleAnalyzeUrl } from "./controllers/Functions/url-analyzer.js";
+import { handleUrlSummarize } from "./controllers/Functions/url-summarizer.js";
+import { handleUrlRead } from "./controllers/Functions/url-handler.js";
 const express = require("express");
 const app = express();
 import bodyParser from "body-parser";
@@ -51,6 +54,30 @@ inlineQueryHandler()
   client.addEventHandler(handleToolConfirmation, new CallbackQuery({ func: (event) => {
     const callbackData = event.query.data.toString();
     return callbackData.startsWith('tool-confirm-') || callbackData.startsWith('tool-cancel-');
+   // Register URL read callback handler
+   // Register URL analyzer callback handlers
+   client.addEventHandler(handleFullContent, new CallbackQuery({ func: (event) => {
+     const callbackData = event.query.data.toString();
+     return callbackData.startsWith('full_content:');
+   }}));
+   client.addEventHandler(handleLinksOnly, new CallbackQuery({ func: (event) => {
+     const callbackData = event.query.data.toString();
+     return callbackData.startsWith('links_only:');
+   }}));
+   client.addEventHandler(handleUrlRead, new CallbackQuery({ func: (event) => {
+     const callbackData = event.query.data.toString();
+     return callbackData.startsWith('read_url:');
+   }}));
+   // Register URL analyze callback handler
+   client.addEventHandler(handleAnalyzeUrl, new CallbackQuery({ func: (event) => {
+     const callbackData = event.query.data.toString();
+     return callbackData.startsWith('analyze_url:');
+   }}));
+   // Register URL summarize callback handler
+   client.addEventHandler(handleUrlSummarize, new CallbackQuery({ func: (event) => {
+     const callbackData = event.query.data.toString();
+     return callbackData.startsWith('summarize_url:');
+   }}));
   }}));
 })();
 

@@ -197,6 +197,7 @@ export async function gemini(chat, msgId, messageText, senderId, isSlashEndpoint
             parseMode: "html",
           });
           console.log('Debug: Message edited successfully');
+          return responseText;
         } else if (voiceToggle && msgToBeEditedId) {
           console.log('Debug: Voice mode, calling n8n webhook');
           const audio = await axios.post(process.env.N8N_AUDIO_WEBHOOK, { message: truncatedText });
@@ -217,6 +218,7 @@ export async function gemini(chat, msgId, messageText, senderId, isSlashEndpoint
             });
             console.log('Debug: Fallback text edit done');
           }
+          return responseText;
         } else {
           console.log('Debug: No edit - voiceToggle:', voiceToggle, 'msgToBeEditedId:', msgToBeEditedId, 'returning responseText');
           console.log(`[Gemini Query] Total custom-openai handling time: ${Date.now() - queryStart}ms`);

@@ -266,7 +266,7 @@ export async function inlineQueryHandler() {
 
 client.addEventHandler(ButtonHandler, new CallbackQuery({ func: (event) => {
   const callbackData = event.query.data.toString();
-  return !(callbackData.startsWith('select-song') || callbackData.startsWith('next-page') || callbackData.startsWith('prev-page'));
+  return !(callbackData.startsWith('select-song') || callbackData.startsWith('next-page') || callbackData.startsWith('prev-page') || callbackData.startsWith('full_content:') || callbackData.startsWith('links_only:') || callbackData.startsWith('read_url:') || callbackData.startsWith('analyze_url:') || callbackData.startsWith('summarize_url:') || callbackData.startsWith('full_content|') || callbackData.startsWith('links_only|') || callbackData.startsWith('analyze_url|'));
 }}));
 
 // Callback handler for button clicks

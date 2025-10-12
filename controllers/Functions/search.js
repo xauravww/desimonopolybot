@@ -1,5 +1,6 @@
 import { client } from "../../client-init.js";
 import axios from 'axios';
+import { readUrlForSearch } from './url-reader-helper.js';
 
 export async function searchQuery(chat, msgId, query, senderId) {
    let loadingMsgId = null;
@@ -50,14 +51,29 @@ export async function searchQuery(chat, msgId, query, senderId) {
 
       messageText += `${index + 1}. [${title}](${url})\n`;
       messageText += `${snippet}\n\n`;
+
+      // Add "Read more" button for each result
+      // This will be handled by inline keyboard in the actual implementation
     });
 
-    // Edit the loading message with results
+    // Create inline keyboard with "Read more" buttons for each result
+    const inlineKeyboard = data.results.slice(0, 5).map((result, index) => [{
+      text: `📖 Read ${index + 1}`,
+      callback_data: `read_url:${result.url}`
+    }, {
+      text: `🔍 Analyze ${index + 1}`,
+      callback_data: `analyze_url:${result.url}`
+    }]);
+
+    // Edit the loading message with results and inline keyboard
     await client.editMessage(chat, {
       message: loadingMsgId,
       text: messageText,
       replyTo: msgId,
-      parseMode: "markdown"
+      parseMode: "markdown",
+      replyMarkup: {
+        inline_keyboard: inlineKeyboard
+      }
     });
 
   } catch (error) {

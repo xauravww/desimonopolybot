@@ -10,6 +10,7 @@ import { stopServer } from "./Functions/crash.js";
 import { replyWithRandomGif } from "./Functions/gifs.js";
 import { replyWithFun, replyWithUserId, replyWithAbout, replyWithStart, replyWithHelp, replyWithAudio, replyWithCustomMessage } from "./Functions/miscellaneous.js";
 import { gemini } from "./Functions/gemini/query_gemini-api.js";
+import { invokeCustomOpenAI } from "./Functions/gemini/openai-compatible.js";
 import { lyricsFinder } from "./Functions/lyrics.js";
 import { genButtons } from "./Functions/image-gens/buttons-image-gens.js";
 import { songDownloader, handleSongSelection } from "./Functions/yt2mp3/song.js";
@@ -21,6 +22,9 @@ import { getGlobalValue, setGlobalObject, setGlobalValue, setUserSpecificValue, 
 import geminiChatHistoryManager from "./Functions/gemini/geminiChatHistoryManager.js";
 import chatHistoryManager from "./Functions/gemini/chatHistoryManager.js";
 import { searchQuery } from "./Functions/search.js";
+import { readUrlContent } from "./Functions/url-reader.js";
+import { Button } from "telegram/tl/custom/button.js";
+import { CallbackQuery } from "telegram/events/CallbackQuery.js";
 
 // Queue for incoming events
 const priorityQueue = [];
@@ -62,7 +66,7 @@ async function eventPrint(event) {
   const peerId = event.message.peerId.chatId || event.message.peerId.channelId;
   const chat = await client.getInputEntity(event.message.peerId);
   const sender = await message.getSender();
-  
+
   // Check if this is a reply to a song search result message
   if (event.message.replyTo && event.message.replyTo.replyToMsgId) {
     const originalMsgID = event.message.replyTo.replyToMsgId;
@@ -71,8 +75,8 @@ async function eventPrint(event) {
       // Check if the original message was from the bot and contained song search results
       try {
         const originalMessage = await client.getMessages(chat, {ids: [originalMsgID]});
-        if (originalMessage && originalMessage[0] && 
-            originalMessage[0].message && 
+        if (originalMessage && originalMessage[0] &&
+            originalMessage[0].message &&
             originalMessage[0].message.includes("Here are the top results")) {
           // This is a song selection, handle it accordingly
           queueRequest(handleSongSelection, 1, chat, msgID, msgText, originalMsgID);
@@ -121,6 +125,178 @@ async function eventPrint(event) {
     return;
   }
 
+  // **General URL Detection**
+  const urlPattern = /https?:\/\/[^\s]+/i;
+  if (urlPattern.test(msgText)) {
+    const url = msgText.match(urlPattern)[0];
+    queueRequest(async (chat, msgID, url) => {
+      let typingInterval;
+      try {
+        // Start typing indicator
+        typingInterval = setInterval(async () => {
+          if (chat) {
+            try {
+              await client.invoke(new Api.messages.SetTyping({
+                peer: chat,
+                action: new Api.SendMessageTypingAction()
+              }));
+            } catch (typingErr) {
+              console.error('SetTyping in interval failed:', typingErr);
+            }
+          }
+        }, 4000);
+
+        // Initial typing
+        if (chat) {
+          await client.invoke(new Api.messages.SetTyping({
+            peer: chat,
+            action: new Api.SendMessageTypingAction()
+          }));
+        }
+
+        // Send loading message
+        const loadingMsg = await client.sendMessage(chat, {
+          message: "📖 Analyzing page...",
+          replyTo: msgID
+        });
+        const loadingMsgId = loadingMsg.id;
+
+        // Read URL content for analysis
+        const content = await readUrlContent(url, 15000, {
+          maxLength: 8000 // Get more content for better analysis
+        });
+
+        if (!content || content.trim().length === 0) {
+          clearInterval(typingInterval);
+          await client.editMessage(chat, {
+            message: loadingMsgId,
+            text: "❌ Unable to read page content."
+          });
+          return;
+        }
+
+        // Create analysis prompt
+        const analysisPrompt = `Please analyze this webpage and provide a structured summary including:
+
+1. **Page Title/Topic**: What is the main subject of this page?
+2. **Key Content**: Main information and important points (keep concise)
+3. **Page Structure**: Main sections/headings if visible
+4. **Navigation/Links**: Important links or navigation elements found on the page
+5. **Purpose**: What appears to be the purpose of this page?
+
+URL: ${url}
+
+Content:
+${content}
+
+Provide a clean, well-formatted analysis:`;
+
+        // Create inline keyboard with additional options
+        const buttons = [
+          [
+            Button.inline("📄 Full Content", Buffer.from(`full_content|${url}`)),
+            Button.inline("🔗 Links Only", Buffer.from(`links_only|${url}`))
+          ],
+          [
+            Button.inline("🔍 Analyze Page", Buffer.from(`analyze_url|${url}`))
+          ]
+        ];
+
+        // Generate analysis using Custom OpenAI if set, otherwise Gemini
+        const modelMode = getGlobalValue("model_mode") || "gemini-flash";
+        let analysisResponse;
+        if (modelMode === "custom-openai") {
+          analysisResponse = await invokeCustomOpenAI(analysisPrompt, undefined, sender.id);
+        } else {
+          analysisResponse = await gemini(chat, msgID, analysisPrompt, sender.id);
+        }
+
+        console.log("analysisResponse:", analysisResponse);
+
+        // Extract the actual text content from the response
+        let analysisText = "";
+        if (analysisResponse?.choices?.[0]?.message?.content) {
+          analysisText = analysisResponse.choices[0].message.content;
+        } else if (typeof analysisResponse === 'string') {
+          analysisText = analysisResponse;
+        } else {
+          analysisText = "Unable to generate page analysis.";
+        }
+
+        console.log('Debug: Inline keyboard created:', JSON.stringify(buttons, null, 2));
+
+        // Clear typing before sending response
+        clearInterval(typingInterval);
+
+        // Check if analysis is too long and split into multiple messages
+        const maxMessageLength = 4000; // Telegram's message limit
+        if (analysisText.length > maxMessageLength) {
+          // Split into chunks of max 4000 characters, max 5 messages
+          const chunks = [];
+          let remainingText = analysisText;
+          for (let i = 0; i < 5 && remainingText.length > 0; i++) {
+            const chunkSize = Math.min(maxMessageLength, remainingText.length);
+            chunks.push(remainingText.substring(0, chunkSize));
+            remainingText = remainingText.substring(chunkSize);
+          }
+
+          // Edit loading message to first chunk with buttons
+          const firstMessageText = `📖 Page Analysis:\n\n${chunks[0]}`;
+          console.log('Debug: Editing message with replyMarkup for long analysis');
+          await client.editMessage(chat, {
+            message: loadingMsgId,
+            text: firstMessageText,
+            buttons: buttons
+          });
+
+          // Send remaining chunks as separate messages
+          for (let i = 1; i < chunks.length; i++) {
+            await client.sendMessage(chat, {
+              message: chunks[i],
+              replyTo: msgID
+            });
+          }
+        } else {
+          // Single message for shorter analysis - edit loading message
+          const messageText = `📖 Page Analysis:\n\n${analysisText}`;
+          console.log('Debug: Editing message with replyMarkup for short analysis');
+          await client.editMessage(chat, {
+            message: loadingMsgId,
+            text: messageText,
+            replyTo: msgID,
+            parseMode: "markdown",
+            buttons: buttons
+          });
+        }
+
+      } catch (error) {
+        if (typingInterval) {
+          clearInterval(typingInterval);
+        }
+        console.error("Error analyzing URL:", error);
+
+        let errorMessage = "❌ Sorry, an error occurred while analyzing the page. Please try again later.";
+
+        if (error.message.includes('timeout')) {
+          errorMessage = "⏰ Page load timed out. The website may be slow or unresponsive.";
+        } else if (error.message.includes('Invalid URL')) {
+          errorMessage = "❌ Invalid URL format.";
+        } else if (error.message.includes('HTTP')) {
+          errorMessage = "🌐 Unable to access the webpage. It may be down or blocking requests.";
+        }
+
+        try {
+          await client.sendMessage(chat, {
+            message: errorMessage,
+            replyTo: msgID
+          });
+        } catch (sendError) {
+          console.error("Error sending error message:", sendError);
+        }
+      }
+    }, 3, chat, msgID, url);
+    return;
+  }
   // **Direct Command Handlers**
   // if (msgText.startsWith("/feed")) {
   //   queueRequest(handleFeed, 4, msgText.replace("/feed", ""), message, msgID, chat, sender.id);
@@ -427,6 +603,173 @@ async function eventPrint(event) {
         console.log('Debug: Clearing typing on error');
       }
       // Error handling remains unchanged; omitted for brevity
+    }
+  }
+}
+
+// Callback handler for URL analysis buttons
+client.addEventHandler(URLAnalysisButtonHandler, new CallbackQuery({ func: (event) => {
+  const callbackData = event.query.data.toString();
+  return callbackData.startsWith('full_content|') || callbackData.startsWith('links_only|') || callbackData.startsWith('analyze_url|');
+}}));
+
+export async function URLAnalysisButtonHandler(event) {
+  const callbackData = event.query.data.toString("utf-8").trim();
+  const callbackQueryId = event.query.queryId;
+  const clickedUserId = event.query.userId;
+
+  if (!clickedUserId) return;
+
+  // Parse the callback data (format: action:url)
+  const [action, url] = callbackData.split('|');
+  if (!action || !url) return;
+
+  const chat = await client.getInputEntity(event.query.peer);
+
+  try {
+    // Answer the callback query to remove loading state
+    await client.invoke(
+      new Api.messages.SetBotCallbackAnswer({
+        queryId: callbackQueryId,
+        alert: false,
+      })
+    );
+
+    let responseText = "";
+    let typingInterval = null;
+
+    // Start typing indicator
+    typingInterval = setInterval(async () => {
+      if (chat) {
+        try {
+          await client.invoke(new Api.messages.SetTyping({
+            peer: chat,
+            action: new Api.SendMessageTypingAction()
+          }));
+        } catch (typingErr) {
+          console.error('SetTyping in interval failed:', typingErr);
+        }
+      }
+    }, 4000);
+
+    // Initial typing
+    if (chat) {
+      await client.invoke(new Api.messages.SetTyping({
+        peer: chat,
+        action: new Api.SendMessageTypingAction()
+      }));
+    }
+
+    switch (action) {
+      case 'full_content':
+        // Get full page content
+        const fullContent = await readUrlContent(url, 20000, {
+          maxLength: 20000 // Allow more content for full display
+        });
+
+        if (!fullContent || fullContent.trim().length === 0) {
+          responseText = "❌ Unable to retrieve full page content.";
+        } else {
+          responseText = `📄 **Full Page Content** (${fullContent.length} chars):\n\n${fullContent}`;
+        }
+        break;
+
+      case 'links_only':
+        // Extract and display links
+        const contentForLinks = await readUrlContent(url, 15000, {
+          maxLength: 10000
+        });
+
+        if (!contentForLinks || contentForLinks.trim().length === 0) {
+          responseText = "❌ Unable to retrieve page content for link extraction.";
+        } else {
+          // Extract links using regex
+          const linkRegex = /https?:\/\/[^\s<>"']+/gi;
+          const links = contentForLinks.match(linkRegex) || [];
+
+          if (links.length === 0) {
+            responseText = "🔗 No links found on this page.";
+          } else {
+            const uniqueLinks = [...new Set(links)].slice(0, 50); // Limit to 50 links
+            responseText = `🔗 **Links Found** (${uniqueLinks.length}):\n\n${uniqueLinks.map((link, i) => `${i + 1}. ${link}`).join('\n')}`;
+          }
+        }
+        break;
+
+      case 'analyze_url':
+        // Re-run analysis (similar to initial analysis but more detailed)
+        const detailedContent = await readUrlContent(url, 15000, {
+          maxLength: 10000
+        });
+
+        if (!detailedContent || detailedContent.trim().length === 0) {
+          responseText = "❌ Unable to retrieve page content for detailed analysis.";
+        } else {
+          const detailedPrompt = `Please provide a detailed analysis of this webpage including:
+
+1. **Page Title/Topic**: What is the main subject?
+2. **Key Content**: Main information and important points
+3. **Page Structure**: Main sections/headings
+4. **Navigation/Links**: Important links and navigation elements
+5. **Purpose**: What appears to be the purpose?
+6. **Technical Details**: Any technical information (frameworks, technologies used, etc.)
+7. **Content Quality**: Assessment of content quality and relevance
+
+URL: ${url}
+
+Content:
+${detailedContent}
+
+Provide a comprehensive analysis:`;
+
+          const modelMode = getGlobalValue("model_mode") || "gemini-flash";
+          let detailedAnalysisResponse;
+          if (modelMode === "custom-openai") {
+            detailedAnalysisResponse = await invokeCustomOpenAI(detailedPrompt, undefined, clickedUserId);
+          } else {
+            detailedAnalysisResponse = await gemini(chat, null, detailedPrompt, clickedUserId);
+          }
+
+          if (detailedAnalysisResponse?.choices?.[0]?.message?.content) {
+            responseText = `🔍 **Detailed Page Analysis**:\n\n${detailedAnalysisResponse.choices[0].message.content}`;
+          } else if (typeof detailedAnalysisResponse === 'string') {
+            responseText = `🔍 **Detailed Page Analysis**:\n\n${detailedAnalysisResponse}`;
+          } else {
+            responseText = "❌ Unable to generate detailed analysis.";
+          }
+        }
+        break;
+
+      default:
+        responseText = "❌ Unknown action.";
+    }
+
+    // Clear typing indicator
+    if (typingInterval) {
+      clearInterval(typingInterval);
+    }
+
+    // Send the response
+    await client.sendMessage(chat, {
+      message: responseText,
+      parseMode: "markdown",
+      replyTo: event.query.msgId
+    });
+
+        } catch (error) {
+    console.error("Error handling URL analysis callback:", error);
+
+    // Clear typing indicator on error
+    if (typingInterval) {
+      clearInterval(typingInterval);
+    }
+    try {
+      await client.sendMessage(chat, {
+        message: "❌ Sorry, an error occurred while processing your request. Please try again.",
+        replyTo: event.query.msgId
+      });
+    } catch (sendError) {
+      console.error("Error sending error message:", sendError);
     }
   }
 }
