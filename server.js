@@ -10,6 +10,7 @@ import "./client-init.js";
 import { client, connectClient } from "./client-init.js";
 import { eventPrint } from "./controllers/msgs.js";
 import { handleSongSelection } from "./controllers/Functions/yt2mp3/song.js";
+import { handleToolConfirmation } from "./controllers/Functions/classify-ai.js";
 const express = require("express");
 const app = express();
 import bodyParser from "body-parser";
@@ -44,6 +45,12 @@ inlineQueryHandler()
   client.addEventHandler(handleSongSelection, new CallbackQuery({ func: (event) => {
     const callbackData = event.query.data.toString();
     return callbackData.startsWith('select-song') || callbackData.startsWith('next-page') || callbackData.startsWith('prev-page');
+  }}));
+
+  // Register tool confirmation callback handler
+  client.addEventHandler(handleToolConfirmation, new CallbackQuery({ func: (event) => {
+    const callbackData = event.query.data.toString();
+    return callbackData.startsWith('tool-confirm-') || callbackData.startsWith('tool-cancel-');
   }}));
 })();
 

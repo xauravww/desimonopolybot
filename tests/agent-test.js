@@ -28,14 +28,11 @@ const mockClient = {
   downloadMedia: async (msg) => Buffer.from('mock image data'),
   getInputEntity: async () => ({ inputPeer: 'mock' }),
   connect: async () => {},
-  is_connected: true
+  is_connected: true,
+  sendMessage: async () => ({ id: 123 }),
+  invoke: async () => {}
 };
-delete clientInit.client;
-Object.defineProperty(clientInit, 'client', {
-  value: mockClient,
-  writable: true,
-  configurable: true
-});
+clientInit.client = mockClient;
 
 // Manual mock axios
 const mockAxiosPost = (url, data, config) => {
