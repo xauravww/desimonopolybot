@@ -1,5 +1,6 @@
 import { createRequire } from "module";
 const require = createRequire(import.meta.url);
+import crypto from 'crypto';
 
 import { Api } from "telegram";
 import debounce from 'debounce';
@@ -25,6 +26,7 @@ import { searchQuery } from "./Functions/search.js";
 import { readUrlContent } from "./Functions/url-reader.js";
 import { Button } from "telegram/tl/custom/button.js";
 import { CallbackQuery } from "telegram/events/CallbackQuery.js";
+import { redisClient } from "./utils/redis.js";
 
 // Queue for incoming events
 const priorityQueue = [];
@@ -191,14 +193,18 @@ ${content}
 
 Provide a clean, well-formatted analysis:`;
 
-        // Create inline keyboard with additional options
+        // Generate a unique key for the URL to avoid callback data size limits
+        const urlKey = crypto.randomBytes(8).toString('hex');
+        await redisClient.setEx(`url_analysis:${urlKey}`, 3600, url); // Store for 1 hour
+
+        // Create inline keyboard with additional options using the key
         const buttons = [
           [
-            Button.inline("📄 Full Content", Buffer.from(`full_content|${url}`)),
-            Button.inline("🔗 Links Only", Buffer.from(`links_only|${url}`))
+            Button.inline("📄 Full Content", Buffer.from(`full_content|${urlKey}`)),
+            Button.inline("🔗 Links Only", Buffer.from(`links_only|${urlKey}`))
           ],
           [
-            Button.inline("🔍 Analyze Page", Buffer.from(`analyze_url|${url}`))
+            Button.inline("🔍 Analyze Page", Buffer.from(`analyze_url|${urlKey}`))
           ]
         ];
 
@@ -620,9 +626,23 @@ export async function URLAnalysisButtonHandler(event) {
 
   if (!clickedUserId) return;
 
-  // Parse the callback data (format: action:url)
-  const [action, url] = callbackData.split('|');
-  if (!action || !url) return;
+  // Parse the callback data (format: action:key)
+  const [action, urlKey] = callbackData.split('|');
+  if (!action || !urlKey) return;
+
+  // Retrieve the actual URL from Redis using the key
+  const url = await redisClient.get(`url_analysis:${urlKey}`);
+  if (!url) {
+    // URL not found or expired
+    await client.invoke(
+      new Api.messages.SetBotCallbackAnswer({
+        queryId: callbackQueryId,
+        alert: true,
+        message: "This URL analysis has expired. Please try analyzing the URL again."
+      })
+    );
+    return;
+  }
 
   const chat = await client.getInputEntity(event.query.peer);
 
@@ -749,12 +769,41 @@ Provide a comprehensive analysis:`;
       clearInterval(typingInterval);
     }
 
-    // Send the response
-    await client.sendMessage(chat, {
-      message: responseText,
-      parseMode: "markdown",
-      replyTo: event.query.msgId
-    });
+    // Check if response is too long and split into multiple messages
+    const maxMessageLength = 4000; // Telegram's message limit
+    if (responseText.length > maxMessageLength) {
+      // Split into chunks of max 4000 characters, max 5 messages
+      const chunks = [];
+      let remainingText = responseText;
+      for (let i = 0; i < 5 && remainingText.length > 0; i++) {
+        const chunkSize = Math.min(maxMessageLength, remainingText.length);
+        chunks.push(remainingText.substring(0, chunkSize));
+        remainingText = remainingText.substring(chunkSize);
+      }
+
+      // Send first chunk
+      await client.sendMessage(chat, {
+        message: chunks[0],
+        parseMode: "markdown",
+        replyTo: event.query.msgId
+      });
+
+      // Send remaining chunks as separate messages
+      for (let i = 1; i < chunks.length; i++) {
+        await client.sendMessage(chat, {
+          message: chunks[i],
+          parseMode: "markdown",
+          replyTo: event.query.msgId
+        });
+      }
+    } else {
+      // Send single message for shorter response
+      await client.sendMessage(chat, {
+        message: responseText,
+        parseMode: "markdown",
+        replyTo: event.query.msgId
+      });
+    }
 
         } catch (error) {
     console.error("Error handling URL analysis callback:", error);

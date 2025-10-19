@@ -87,6 +87,10 @@ app.get("/", (req, res) => {
 
 app.use('/.well-known/acme-challenge', express.static(path.join(__dirname, 'public/.well-known/acme-challenge')));
 
-app.listen(3001, () => {
-  console.log("Server started on port 3000");
+const PORT = process.env.PORT || 3001;
+app.listen(PORT, () => {
+  console.log(`Server started on port ${PORT}`);
 });
+
+// Export for Vercel
+export default app;

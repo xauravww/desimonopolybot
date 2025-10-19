@@ -1,6 +1,14 @@
 {
   "version": 2,
   "name": "native-server",
-  "builds": [{ "src": "msgs.js", "use": "@vercel/node" }],
-  "routes": [{ "src": "/(.*)", "dest": "/msgs.js" }]
+  "builds": [{ "src": "server.js", "use": "@vercel/node" }],
+  "routes": [{ "src": "/(.*)", "dest": "/server.js" }],
+  "env": {
+    "NODE_ENV": "production"
+  },
+  "functions": {
+    "server.js": {
+      "maxDuration": 30
+    }
+  }
 }
