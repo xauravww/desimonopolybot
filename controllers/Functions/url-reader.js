@@ -1,5 +1,115 @@
 import axios from 'axios';
 import { NodeHtmlMarkdown } from "node-html-markdown";
+import zlib from 'zlib';
+import util from 'util';
+
+// Utility function for retry logic with exponential backoff
+async function retryWithBackoff(fn, maxRetries = 3, baseDelay = 1000) {
+  let lastError;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return await fn();
+    } catch (error) {
+      lastError = error;
+
+      if (attempt === maxRetries) {
+        break;
+      }
+
+      // Check if error is retryable
+      const isRetryable = error.code === 'ECONNABORTED' ||
+                         error.code === 'ENOTFOUND' ||
+                         error.code === 'ECONNREFUSED' ||
+                         error.code === 'ETIMEDOUT' ||
+                         (error.response && error.response.status >= 500);
+
+      if (!isRetryable) {
+        throw error;
+      }
+
+      const delay = baseDelay * Math.pow(2, attempt) + Math.random() * 1000;
+      console.log(`Attempt ${attempt + 1} failed, retrying in ${Math.round(delay)}ms...`);
+      await new Promise(resolve => setTimeout(resolve, delay));
+    }
+  }
+
+  throw lastError;
+}
+
+// Detect content type and handle accordingly
+// Decode response data properly based on content-type charset
+function decodeResponseData(data, contentType) {
+  // Handle Buffer data (compressed or binary)
+  if (Buffer.isBuffer(data)) {
+    // Try to detect if it's compressed
+    try {
+      // Check if it's gzip compressed
+      if (data.length > 2 && data[0] === 0x1f && data[1] === 0x8b) {
+        // Gzip compressed - decompress it
+        const decompressed = zlib.gunzipSync(data);
+        return decompressed.toString('utf-8');
+      }
+      // Check if it's deflate compressed
+      else if (data.length > 0) {
+        try {
+          const decompressed = zlib.inflateSync(data);
+          return decompressed.toString('utf-8');
+        } catch (deflateError) {
+          // Not deflate, try as raw buffer
+          return data.toString('utf-8');
+        }
+      }
+    } catch (error) {
+      console.warn('Failed to decompress data, treating as raw buffer:', error.message);
+      return data.toString('utf-8');
+    }
+  }
+
+  // If data is already a string, try to detect encoding issues
+  if (typeof data === 'string') {
+    // Check for common encoding indicators in content-type
+    const charsetMatch = contentType?.match(/charset=([^;]+)/i);
+    const charset = charsetMatch ? charsetMatch[1].toLowerCase() : 'utf-8';
+
+    // If charset is not UTF-8, we need to handle it properly
+    if (charset !== 'utf-8' && charset !== 'utf8') {
+      try {
+        // For non-UTF-8 charsets, convert using Buffer
+        // This handles cases where axios incorrectly assumes UTF-8
+        const buffer = Buffer.from(data, 'binary');
+        return buffer.toString(charset);
+      } catch (error) {
+        console.warn(`Failed to decode with charset ${charset}, falling back to UTF-8:`, error.message);
+        return data; // Return original data as fallback
+      }
+    }
+  }
+
+  return data;
+}
+function processContent(content, contentType, returnRaw = false) {
+  if (returnRaw) {
+    return content;
+  }
+
+  // Check if content is HTML
+  const isHtml = contentType?.includes('text/html') ||
+                 content.toLowerCase().includes('<html') ||
+                 content.toLowerCase().includes('<!doctype html');
+
+  if (isHtml) {
+    try {
+      return NodeHtmlMarkdown.translate(content);
+    } catch (error) {
+      console.warn('Failed to convert HTML to Markdown, returning raw content:', error.message);
+      return content;
+    }
+  }
+
+  // For non-HTML content, return as-is
+  return content;
+}
 
 function applyCharacterPagination(content, startChar = 0, maxLength) {
   if (startChar >= content.length) {
@@ -122,74 +232,108 @@ function applyPaginationOptions(markdownContent, options) {
 export async function readUrlContent(
   url,
   timeoutMs = 10000,
-  paginationOptions = {}
+  options = {}
 ) {
+  const {
+    returnRaw = false,
+    maxRetries = 3,
+    ...paginationOptions
+  } = options;
+
   const startTime = Date.now();
-  console.log(`Fetching URL: ${url}`);
+  console.log(`Fetching URL: ${url} (returnRaw: ${returnRaw}, maxRetries: ${maxRetries})`);
 
   // Validate URL format
   let parsedUrl;
   try {
     parsedUrl = new URL(url);
   } catch (error) {
-    console.error(`Invalid URL format: ${url}`);
-    throw new Error(`Invalid URL format: ${url}`);
+    const errorMsg = `Invalid URL format: ${url}. Please provide a valid URL starting with http:// or https://.`;
+    console.error(errorMsg);
+    throw new Error(errorMsg);
   }
 
   try {
-    const response = await axios.get(url, {
-      timeout: timeoutMs,
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
-        'Accept-Language': 'en-US,en;q=0.5',
-        'Accept-Encoding': 'gzip, deflate, br',
-        'DNT': '1',
-        'Connection': 'keep-alive',
-        'Upgrade-Insecure-Requests': '1',
-        'Sec-Fetch-Dest': 'document',
-        'Sec-Fetch-Mode': 'navigate',
-        'Sec-Fetch-Site': 'none',
-        'Cache-Control': 'max-age=0'
-      },
-      maxRedirects: 5,
-      validateStatus: function (status) {
-        return status < 500; // Accept all status codes below 500
+    const fetchContent = async () => {
+      const response = await axios.get(url, {
+        timeout: timeoutMs,
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+          'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
+          'Accept-Language': 'en-US,en;q=0.5',
+          'Accept-Encoding': 'identity', // Disable compression to avoid encoding issues
+          'DNT': '1',
+          'Connection': 'keep-alive',
+          'Upgrade-Insecure-Requests': '1',
+          'Sec-Fetch-Dest': 'document',
+          'Sec-Fetch-Mode': 'navigate',
+          'Sec-Fetch-Site': 'none',
+          'Cache-Control': 'max-age=0'
+        },
+        maxRedirects: 5,
+        validateStatus: function (status) {
+          return status < 500; // Accept all status codes below 500
+        }
+      });
+
+      if (response.status >= 400) {
+        const errorMsg = `HTTP ${response.status}: ${response.statusText}. The server returned an error response.`;
+        throw new Error(errorMsg);
       }
-    });
 
-    if (response.status >= 400) {
-      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-    }
+      const rawContent = response.data;
+      const contentType = response.headers['content-type'];
 
-    const htmlContent = response.data;
+      // Decode content properly based on charset
+      const content = decodeResponseData(rawContent, contentType);
 
-    if (!htmlContent || htmlContent.trim().length === 0) {
-      throw new Error("Website returned empty content.");
-    }
+      if (!content || (typeof content === 'string' && content.trim().length === 0)) {
+        const errorMsg = "Website returned empty content. The response body was empty or null.";
+        throw new Error(errorMsg);
+      }
 
-    // Convert HTML to Markdown
-    const markdownContent = NodeHtmlMarkdown.translate(htmlContent);
+      console.log(`Fetched ${content.length} bytes from ${url}. Content-Type: ${contentType || 'unknown'}`);
 
-    if (!markdownContent || markdownContent.trim().length === 0) {
-      console.warn(`Empty content after conversion: ${url}`);
-      return `⚠️ Empty content after conversion for URL: ${url}`;
-    }
+      // Process content based on type and options
+      const processedContent = processContent(content, contentType, returnRaw);
 
-    // Apply pagination options
-    const result = applyPaginationOptions(markdownContent, paginationOptions);
+      if (!processedContent || processedContent.trim().length === 0) {
+        console.warn(`Empty processed content for: ${url}`);
+        return `⚠️ Empty content after processing for URL: ${url}`;
+      }
+
+      return processedContent;
+    };
+
+    const content = await retryWithBackoff(fetchContent, maxRetries);
+
+    // Apply pagination options to the processed content
+    const result = applyPaginationOptions(content, paginationOptions);
 
     const duration = Date.now() - startTime;
-    console.log(`Successfully fetched and converted URL: ${url} (${result.length} chars in ${duration}ms)`);
+    console.log(`Successfully processed URL: ${url} (${result.length} chars in ${duration}ms)`);
     return result;
 
   } catch (error) {
+    let errorMsg = `Failed to fetch and process URL: ${url}`;
+
     if (error.code === 'ECONNABORTED' || error.message.includes('timeout')) {
-      console.error(`Timeout fetching URL: ${url} (${timeoutMs}ms)`);
-      throw new Error(`Timeout fetching URL: ${url} (${timeoutMs}ms)`);
+      errorMsg = `Request timed out after ${timeoutMs}ms. The server took too long to respond.`;
+      console.error(`${errorMsg} (URL: ${url})`);
+    } else if (error.code === 'ENOTFOUND') {
+      errorMsg = `Host not found. The domain ${parsedUrl.hostname} could not be resolved.`;
+      console.error(`${errorMsg} (URL: ${url})`);
+    } else if (error.code === 'ECONNREFUSED') {
+      errorMsg = `Connection refused. The server at ${parsedUrl.hostname} is not accepting connections.`;
+      console.error(`${errorMsg} (URL: ${url})`);
+    } else if (error.response) {
+      errorMsg = `Server error: HTTP ${error.response.status} - ${error.response.statusText}.`;
+      console.error(`${errorMsg} (URL: ${url})`);
+    } else {
+      errorMsg += ` - ${error.message}`;
+      console.error(`Unexpected error fetching URL: ${url}`, error);
     }
 
-    console.error(`Error fetching URL: ${url}`, error.message);
-    throw new Error(`Failed to fetch URL: ${url} - ${error.message}`);
+    throw new Error(errorMsg);
   }
 }
