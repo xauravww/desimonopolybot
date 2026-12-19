@@ -27,6 +27,7 @@ import {
   rollDice,
   buyProperty,
   declineProperty,
+  leaveGame,
   payJailFine,
   useJailCard,
   buildHouse,
@@ -176,15 +177,21 @@ function verifyTelegramInitData(initData, botToken) {
   }
 }
 
+function displayName(req) {
+  // Cosmetic only — identity always comes from the verified id / guest id below
+  const raw = String(req.headers["x-player-name"] || req.body?.playerName || "").trim().replace(/\s+/g, " ");
+  return raw.length >= 2 ? raw.slice(0, 18) : "";
+}
+
 function resolveUser(req) {
   const initData = req.headers["x-tg-init-data"] || "";
   const verified = verifyTelegramInitData(initData, (process.env.BOT_TOKEN || "").trim());
-  if (verified) return verified;
+  const renamed = displayName(req);
+  if (verified) return renamed ? { ...verified, name: renamed } : verified;
 
   // Allow non-sensitive local/browser demo play using client-provided guest id
   const guestId = String(req.headers["x-player-id"] || req.body?.playerId || "guest").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 24) || "guest";
-  const guestName = String(req.headers["x-player-name"] || req.body?.playerName || "Player").trim().slice(0, 18) || "Player";
-  return { id: guestId, name: guestName, verified: false };
+  return { id: guestId, name: renamed || "Player", verified: false };
 }
 
 function resolveChatId(req) {
@@ -250,6 +257,7 @@ function buildAnnouncement(game, action, actorName, prevPendingBuy = null, prevW
   if (action === "sellhouse") return `${actor} sold a building.`;
   if (action === "mortgage") return `${actor} paused rent for a cash loan.`;
   if (action === "unmortgage") return `${actor} paid back the loan. Rent is active again.`;
+  if (action === "leave") return `${actor} left the table.`;
   if (action === "jailpay") return `${actor} paid bail and left Thana.`;
   if (action === "jailcard") return `${actor} used a VIP pass and left Thana.`;
   return null;
@@ -419,7 +427,7 @@ export function createMiniAppExpress() {
   const app = express();
   app.use(express.json({ limit: "256kb" }));
   app.use("/assets", express.static(ASSETS_DIR, { maxAge: "7d" }));
-  app.use(express.static(PUBLIC_DIR, { maxAge: "1h" }));
+  app.use(express.static(PUBLIC_DIR, { maxAge: 0, etag: true }));
 
   app.get("/api/health", (_req, res) => {
     res.json({ ok: true, service: "desi-monopoly-miniapp" });
@@ -433,7 +441,7 @@ export function createMiniAppExpress() {
       const buf = await synthesizeTts(text, persona);
       if (!buf || !buf.length) return res.status(502).end();
       res.setHeader("Content-Type", "audio/mpeg");
-      res.setHeader("Cache-Control", "public, max-age=3600");
+      res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
       return res.send(buf);
     } catch (err) {
       console.warn("[MiniApp TTS] failed:", err?.message);
@@ -501,14 +509,17 @@ export function createMiniAppExpress() {
         // If an AI player is at the table, let them reply naturally in pure English!
         const aiList = game.players.filter((p) => p.isAi && !p.bankrupt);
         if (aiList.length > 0) {
-          const responder = aiList[Math.floor(Math.random() * aiList.length)];
+          const responderId = aiList[Math.floor(Math.random() * aiList.length)].id;
           setTimeout(async () => {
             try {
               const latest = await loadGame(chatKey);
               if (!latest) return;
-              const reply = await replyToChat(latest, responder, user.name, text);
-              addChatMessage(latest, responder.id, responder.name, reply, true);
-              latest.lastQuip = { playerId: responder.id, name: responder.name, text: reply, ts: Date.now() };
+              // Re-read the AI from the fresh state so its cash/name aren't stale
+              const liveAi = latest.players.find((p) => String(p.id) === String(responderId));
+              if (!liveAi) return;
+              const reply = await replyToChat(latest, liveAi, user.name, text);
+              addChatMessage(latest, liveAi.id, liveAi.name, reply, true);
+              latest.lastQuip = { playerId: liveAi.id, name: liveAi.name, text: reply, ts: Date.now() };
               await saveGame(latest);
             } catch (err) {
               console.warn("[MiniApp Chat AI] reply failed:", err?.message);
@@ -517,6 +528,21 @@ export function createMiniAppExpress() {
         }
 
         return res.json({ ok: true, state: serializeState(game, user.id) });
+      }
+
+      if (action === "rename") {
+        const raw = String(req.body?.name || "").trim().replace(/\s+/g, " ");
+        const name = (raw.length >= 2 ? raw.slice(0, 18) : "") || displayName(req);
+        if (!name) return res.status(400).json({ ok: false, error: "Name needs at least 2 characters." });
+        if (game) {
+          const me = game.players.find((p) => String(p.id) === String(user.id) && !p.isAi);
+          if (me && me.name !== name) {
+            me.name = name;
+            game.updatedAt = Date.now();
+            await saveGame(game);
+          }
+        }
+        return res.json({ ok: true, user: { ...user, name }, state: serializeState(game, user.id) });
       }
 
       if (!game) {
@@ -529,6 +555,9 @@ export function createMiniAppExpress() {
       switch (action) {
         case "join":
           result = joinGame(game, user.id, user.name);
+          break;
+        case "leave":
+          result = leaveGame(game, user.id);
           break;
         case "addai":
           result = addAiPlayer(game);
@@ -573,6 +602,12 @@ export function createMiniAppExpress() {
 
       if (!result.ok) {
         return res.status(400).json({ ok: false, error: result.error, state: serializeState(game, user.id) });
+      }
+
+      // Last seat in the lobby gone? Drop the empty room entirely.
+      if (action === "leave" && game.players.length === 0) {
+        await deleteGame(chatKey);
+        return res.json({ ok: true, result, state: { exists: false } });
       }
 
       const ann = buildAnnouncement(game, action, user.name, prevPendingBuy, prevWasFinished);

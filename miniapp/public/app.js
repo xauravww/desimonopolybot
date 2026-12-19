@@ -23,6 +23,113 @@
     } catch {}
   }
 
+  // Point this browser at another table (also resets the remembered room code)
+  function setChatId(code) {
+    chatId = code;
+    localStorage.setItem("dm_room_code", code);
+    try {
+      const nextUrl = new URL(location.href);
+      nextUrl.searchParams.set("chat", code);
+      history.replaceState(null, "", nextUrl.toString());
+    } catch {}
+  }
+
+  function parseInviteCode(raw) {
+    let s = String(raw || "").trim();
+    if (!s) return "";
+    // Accept plain codes, ?chat= links and t.me bot invite links (?start=join_CODE)
+    const m = s.match(/[?&](?:start|chat)=([^&\s]+)/i);
+    if (m) {
+      try { s = decodeURIComponent(m[1]); } catch { s = m[1]; }
+    }
+    s = s.replace(/^join_/i, "");
+    return s.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 48);
+  }
+
+  async function joinByCode(raw) {
+    const code = parseInviteCode(raw);
+    if (!code) {
+      showToast("Enter an invite code first.");
+      return;
+    }
+    if (code === chatId) {
+      showToast("You're already at this table.");
+      return;
+    }
+    const prevChat = chatId;
+    const prevGame = state.game;
+    setChatId(code);
+    let data = null;
+    try { data = await apiGet("/api/state"); } catch { data = null; }
+    if (!data?.state?.exists) {
+      // Bad code: stay exactly where the player was instead of stranding them
+      setChatId(prevChat);
+      state.game = prevGame;
+      showToast("No table found for that code.");
+      return;
+    }
+    const myId = data.user?.id || state.user?.id;
+    const alreadyIn = (data.state.players || []).some((p) => String(p.id) === String(myId));
+    if (data.user) state.user = data.user;
+    state.game = null;
+    state.lastChatCount = 0;
+    state.seenAnnouncements = new Set();
+    $("inputJoinCode").value = "";
+    await applyState(data.state);
+    if (alreadyIn) {
+      showToast("Welcome back to the table!");
+    } else if (data.state.status === "lobby" && (data.state.players?.length || 0) < 6) {
+      await apiAction("join");
+      showToast("Table found — you're in!");
+    } else {
+      showToast("That match already started — you can watch this one.");
+    }
+  }
+
+  async function leaveTable() {
+    if (!state.game?.exists) return;
+    const res = await apiAction("leave");
+    if (!res?.ok) return;
+    state.chatOpen = false;
+    $("sheetModal").classList.add("hidden");
+    showToast("You left the table.");
+    // Move to a fresh personal room so you aren't stuck on the table you left
+    setChatId("r_" + Math.random().toString(36).slice(2, 8));
+    state.game = null;
+    state.lastChatCount = 0;
+    state.seenAnnouncements = new Set();
+    try {
+      const data = await apiGet("/api/state");
+      if (data.user) state.user = data.user;
+      await applyState(data.state);
+    } catch {}
+  }
+
+  // Two-tap leave button (native confirm() is blocked in some Telegram webviews)
+  function leaveButton(cls) {
+    let armed = false;
+    let timer = null;
+    let btn = null;
+    const reset = () => {
+      armed = false;
+      if (btn) btn.textContent = "🚪 Leave Table";
+    };
+    btn = makeBtn("🚪 Leave Table", cls, () => {
+      sfx()?.click();
+      if (!armed) {
+        armed = true;
+        btn.textContent = "Tap again to leave";
+        clearTimeout(timer);
+        timer = setTimeout(reset, 4000);
+        haptic("warning");
+        return;
+      }
+      clearTimeout(timer);
+      leaveTable();
+    });
+    return btn;
+  }
+
   function inviteDeepLink() {
     const uname = state.config?.botUsername || "DesiMonopolyGameBot";
     return `https://t.me/${uname}?start=${encodeURIComponent(`join_${chatId}`)}`;
@@ -46,9 +153,14 @@
     }
   }
 
+  // Web players share a plain web link, Telegram players share the bot deep link
+  function inviteShareableLink() {
+    return tg?.initData ? inviteDeepLink() : `${location.origin}/?chat=${encodeURIComponent(chatId)}`;
+  }
+
   async function copyInvite() {
     await ensureRoomExists();
-    const link = inviteDeepLink();
+    const link = inviteShareableLink();
     try {
       await navigator.clipboard.writeText(link);
       showToast("Invite link copied!");
@@ -63,7 +175,38 @@
     guestId = "g_" + Math.random().toString(36).slice(2, 10);
     localStorage.setItem("dm_guest_id", guestId);
   }
-  const guestName = localStorage.getItem("dm_guest_name") || "You";
+  // Display name — web players set it themselves and can change it any time
+  let playerName = (localStorage.getItem("dm_guest_name") || "").trim().slice(0, 18);
+  if (playerName === "You") playerName = ""; // legacy default, never chosen
+
+  function setPlayerName(raw) {
+    const name = String(raw || "").trim().replace(/\s+/g, " ").slice(0, 18);
+    if (name.length < 2) return "";
+    playerName = name;
+    localStorage.setItem("dm_guest_name", name);
+    return name;
+  }
+
+  function openNameModal(prefill = "") {
+    const input = $("inputName");
+    input.value = prefill || playerName || "";
+    $("nameModal").classList.remove("hidden");
+    setTimeout(() => {
+      try { input.focus(); input.select(); } catch {}
+    }, 80);
+  }
+
+  async function saveName() {
+    const name = setPlayerName($("inputName").value);
+    if (!name) {
+      showToast("Name needs at least 2 characters.");
+      return;
+    }
+    $("nameModal").classList.add("hidden");
+    sfx()?.click();
+    showToast(`You're playing as ${name}`);
+    if (state.game?.exists) await apiAction("rename", { name });
+  }
 
   const state = {
     config: null,
@@ -78,9 +221,14 @@
     pollTimer: null,
     aiTimer: null,
     animating: false,
+    diceSettleAt: 0,
     tileEls: new Map(),
     tokenEls: new Map(),
   };
+
+  const DICE_SETTLE_MS = 900; // dice tumble first, then the token walks
+  const MOVE_STEP_MS = 210; // time the token takes to travel one tile
+  const MOVE_STEP_PAUSE_MS = 75; // little beat between hops
 
   const $ = (id) => document.getElementById(id);
   const sfx = () => window.dmSfx;
@@ -137,7 +285,7 @@
     const h = { "Content-Type": "application/json" };
     if (tg?.initData) h["x-tg-init-data"] = tg.initData;
     h["x-player-id"] = guestId;
-    h["x-player-name"] = guestName;
+    h["x-player-name"] = playerName || "Player";
     return h;
   }
 
@@ -221,6 +369,9 @@
     }
     buildDiePips($("die1"));
     buildDiePips($("die2"));
+    // Paint the starting faces right away (no roll yet = plain empty boxes)
+    setDie($("die1"), Number($("die1").dataset.val) || 1);
+    setDie($("die2"), Number($("die2").dataset.val) || 6);
   }
 
   function buildDiePips(el) {
@@ -242,14 +393,37 @@
   };
 
   function setDie(el, val, spin = false) {
+    // Pips are built once per die; the markup ships empty boxes
+    if (el.childElementCount !== 9) {
+      const pips = [];
+      for (let i = 0; i < 9; i++) {
+        const pip = document.createElement("span");
+        pip.className = "pip";
+        pips.push(pip);
+      }
+      el.replaceChildren(...pips);
+    }
     el.dataset.val = String(val);
+    el.setAttribute("aria-label", `Dice showing ${val}`);
     const on = new Set(PIP_MAP[val] || [4]);
     [...el.children].forEach((c, i) => c.classList.toggle("on", on.has(i)));
+    if (board3dEnabled && board3d) {
+      try {
+        board3d.setDie(el === $("die1") ? 0 : 1, val, spin);
+      } catch {}
+    }
     if (spin) {
       el.classList.remove("rolling");
       void el.offsetWidth;
       el.classList.add("rolling");
+      // Tokens wait for the dice to finish tumbling before they start moving
+      state.diceSettleAt = Date.now() + DICE_SETTLE_MS;
     }
+  }
+
+  function waitForDice() {
+    const wait = (state.diceSettleAt || 0) - Date.now();
+    return wait > 0 ? new Promise((r) => setTimeout(r, wait)) : Promise.resolve();
   }
 
   function tokenInfo(tokenId) {
@@ -270,6 +444,27 @@
   }
 
   function syncTokens(game, overridePos = null) {
+    if (board3dEnabled && state.config?.board) {
+      try {
+        if (!board3d || !board3d.ready) {
+          applyBoard3D(true);
+        } else {
+          // Keep the 3D token on the tile being hopped instead of racing ahead
+          const b3Game = overridePos
+            ? {
+                ...game,
+                players: game.players.map((p) =>
+                  p.id === overridePos.playerId ? { ...p, pos: overridePos.pos } : p
+                ),
+              }
+            : game;
+          board3d.sync(b3Game, state.config.board, state.config.tokens);
+        }
+      } catch (err) {
+        // Never let a 3D glitch freeze the rest of the UI
+        console.error("3D sync failed:", err);
+      }
+    }
     const layer = $("tokenLayer");
     const alive = game.players.filter((p) => !p.bankrupt);
     const aliveIds = new Set(alive.map((p) => p.id));
@@ -318,6 +513,8 @@
       return;
     }
     state.animating = true;
+    // Dice first, walk after: the token eases off once the numbers land
+    await waitForDice();
     const tokEl = state.tokenEls.get(move.playerId);
     for (let i = 1; i <= dist; i++) {
       const pos = (move.fromPos + i) % 40;
@@ -325,9 +522,9 @@
       syncTokens(game, { playerId: move.playerId, pos });
       sfx()?.hop(i);
       if (pos === 0) sfx()?.passGo();
-      await new Promise((r) => setTimeout(r, 150));
+      await new Promise((r) => setTimeout(r, MOVE_STEP_MS));
       if (tokEl) tokEl.classList.remove("hopping");
-      await new Promise((r) => setTimeout(r, 35));
+      await new Promise((r) => setTimeout(r, MOVE_STEP_PAUSE_MS));
     }
     state.animating = false;
     syncTokens(game);
@@ -403,6 +600,8 @@
     const alreadyIn = players.some((p) => p.id === state.user.id);
     if (!alreadyIn) {
       controls.appendChild(makeBtn("🙋 Join Game", "btn-emerald btn-span2", () => { sfx()?.click(); apiAction("join"); }));
+    } else {
+      controls.appendChild(leaveButton("btn-ghost btn-span2"));
     }
     controls.appendChild(makeBtn("📨 Invite Friend", "btn-primary", () => { sfx()?.click(); shareInvite(); }));
     controls.appendChild(makeBtn("🤖 + AI Bot", "btn-ghost", () => { sfx()?.click(); apiAction("addai"); }, players.length >= 6));
@@ -940,6 +1139,10 @@
       if (!sfx()?.voiceMuted) sfx()?.speak("Voices enabled. Let's play Desi Monopoly!", "narrator");
       $("sheetModal").classList.add("hidden");
     }));
+    body.appendChild(makeBtn("✏️ Change My Name", "btn-ghost btn-block", () => { $("sheetModal").classList.add("hidden"); openNameModal(); }));
+    if (state.game?.exists && state.game.status !== "finished" && state.game.players.some((p) => p.id === state.user?.id)) {
+      body.appendChild(leaveButton("btn-ghost btn-block"));
+    }
     body.appendChild(makeBtn("📨 Invite Friend", "btn-primary btn-block", () => { $("sheetModal").classList.add("hidden"); shareInvite(); }));
     body.appendChild(makeBtn("📋 Copy Invite Link", "btn-ghost btn-block", () => { $("sheetModal").classList.add("hidden"); copyInvite(); }));
     body.appendChild(makeBtn("🔄 Refresh Board", "btn-ghost btn-block", () => { $("sheetModal").classList.add("hidden"); refreshState(); }));
@@ -1068,7 +1271,73 @@
     window.addEventListener(ev, () => sfx()?.unlock(), { passive: true, once: false });
   });
 
+  let board3d = null;
+  let board3dEnabled = localStorage.getItem("dm_board_3d") === "1";
+
+  async function applyBoard3D(enabled) {
+    board3dEnabled = Boolean(enabled);
+    const wrap = $("board3dWrap");
+    const board2d = $("board");
+    const btn = $("btn3D");
+    if (btn) btn.classList.toggle("is-active", board3dEnabled);
+    if (wrap) wrap.classList.toggle("hidden", !board3dEnabled);
+    if (board2d) board2d.classList.toggle("hidden", board3dEnabled);
+
+    if (board3dEnabled && wrap) {
+      if (!board3d && window.DesiBoard3D) {
+        board3d = new window.DesiBoard3D(
+          $("board3dCanvas"),
+          (tileIdx) => {
+            const tile = state.config?.board?.[tileIdx];
+            if (tile) openTileSheet(tile.index);
+          },
+          () => {
+            if (!board3dEnabled) return;
+            showToast("3D view stopped — switched back to 2D board");
+            localStorage.setItem("dm_board_3d", "0");
+            applyBoard3D(false);
+          }
+        );
+      }
+      const board = state.config?.board;
+      if (board3d && board) {
+        await board3d.init(board);
+        requestAnimationFrame(() => board3d.resize());
+        if (state.game) board3d.sync(state.game, board, state.config.tokens);
+        if (state.game?.lastDice?.length === 2) board3d.setDice(state.game.lastDice);
+      }
+    }
+  }
+  applyBoard3D(board3dEnabled);
+
   // Static listeners
+  $("btn3D")?.addEventListener("click", () => {
+    const next = !board3dEnabled;
+    localStorage.setItem("dm_board_3d", next ? "1" : "0");
+    applyBoard3D(next);
+    sfx()?.click();
+  });
+  $("btnResetCam")?.addEventListener("click", () => {
+    board3d?.resetCamera();
+    sfx()?.click();
+  });
+  $("btnCamZoomIn")?.addEventListener("click", () => {
+    board3d?.zoomBy(0.82);
+    sfx()?.click();
+  });
+  $("btnCamZoomOut")?.addEventListener("click", () => {
+    board3d?.zoomBy(1.22);
+    sfx()?.click();
+  });
+  $("btnCamPan")?.addEventListener("click", () => {
+    if (!board3d) return;
+    const pan = board3d.setPanMode(!board3d.panMode);
+    const btn = $("btnCamPan");
+    btn.classList.toggle("is-active", pan);
+    btn.setAttribute("aria-pressed", pan ? "true" : "false");
+    showToast(pan ? "Pan mode: drag to move the board" : "Rotate mode: drag to orbit");
+    sfx()?.click();
+  });
   $("btnSound").addEventListener("click", () => {
     sfx()?.setMuted(!sfx().muted);
     updateSoundBtn();
@@ -1077,12 +1346,23 @@
   $("btnBank")?.addEventListener("click", () => { sfx()?.click(); openBankSheet(); });
   $("btnChat")?.addEventListener("click", () => { sfx()?.click(); openChatSheet(); });
   $("btnMenu").addEventListener("click", () => { sfx()?.click(); openMenuSheet(); });
+  $("btnJoinCode")?.addEventListener("click", () => { sfx()?.click(); joinByCode($("inputJoinCode").value); });
+  $("inputJoinCode")?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); sfx()?.click(); joinByCode($("inputJoinCode").value); }
+  });
+  $("btnSaveName")?.addEventListener("click", () => saveName());
+  $("inputName")?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); saveName(); }
+  });
   $("btnCloseEvent").addEventListener("click", () => { sfx()?.click(); $("eventModal").classList.add("hidden"); });
   $("btnCloseSheet").addEventListener("click", () => { sfx()?.click(); state.chatOpen = false; $("sheetModal").classList.add("hidden"); });
   $("btnWinnerNew").addEventListener("click", () => { sfx()?.click(); $("winnerModal").classList.add("hidden"); apiAction("new"); });
   $("eventModal").addEventListener("click", (e) => { if (e.target === $("eventModal")) $("eventModal").classList.add("hidden"); });
   $("sheetModal").addEventListener("click", (e) => { if (e.target === $("sheetModal")) { state.chatOpen = false; $("sheetModal").classList.add("hidden"); } });
-  window.addEventListener("resize", () => { if (state.game?.exists && state.game.status !== "lobby") syncTokens(state.game); });
+  window.addEventListener("resize", () => {
+    if (state.game?.exists && state.game.status !== "lobby") syncTokens(state.game);
+    if (board3dEnabled) board3d?.resize();
+  });
 
   async function boot() {
     updateSoundBtn();
@@ -1091,6 +1371,8 @@
     const initial = await apiGet("/api/state");
     state.user = initial.user;
     await applyState(initial.state);
+    // Web players pick their own name (Telegram already provides one)
+    if (!playerName && !tg?.initData) openNameModal();
     // Keep multiple players synced tightly (1.5s poll so friend audio feels instant!)
     state.pollTimer = setInterval(refreshState, 1500);
   }

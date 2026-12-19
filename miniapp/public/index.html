@@ -8,7 +8,15 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@700;900&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=16" />
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://esm.sh/three@0.160.0",
+      "three/addons/": "https://esm.sh/three@0.160.0/examples/jsm/"
+    }
+  }
+  </script>
+  <link rel="stylesheet" href="/styles.css?v=27" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -22,6 +30,7 @@
         </div>
       </div>
       <div class="topbar-actions">
+        <button id="btn3D" class="icon-btn text-btn" aria-label="Toggle 3D Board" title="3D Board View">3D</button>
         <button id="btnBank" class="icon-btn" aria-label="AI Banker" title="AI Banker">🏦</button>
         <button id="btnChat" class="icon-btn chat-btn" aria-label="Table Chat" title="Chat">💬<span id="chatDot" class="chat-dot hidden"></span></button>
         <button id="btnSound" class="icon-btn" aria-label="Toggle Sound" title="Sound">🔊</button>
@@ -43,6 +52,10 @@
         <div class="lobby-body">
           <div id="lobbySeats" class="seat-grid"></div>
           <div id="lobbyControls" class="lobby-btns"></div>
+          <div class="join-code-row">
+            <input id="inputJoinCode" class="join-code-input" type="text" maxlength="120" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Invite code or link" aria-label="Invite code" />
+            <button id="btnJoinCode" class="btn btn-ghost" type="button">Join</button>
+          </div>
         </div>
       </div>
     </section>
@@ -51,6 +64,15 @@
     <section id="gameView" class="view hidden">
       <!-- Live board container -->
       <div class="board-stage">
+        <div id="board3dWrap" class="board-3d-wrap hidden">
+          <div id="board3dCanvas" class="board-3d-canvas"></div>
+          <button id="btnResetCam" type="button" class="btn-reset-cam">Reset View</button>
+          <div class="cam-tools">
+            <button id="btnCamZoomIn" type="button" class="cam-btn" aria-label="Zoom in" title="Zoom in">+</button>
+            <button id="btnCamZoomOut" type="button" class="cam-btn" aria-label="Zoom out" title="Zoom out">−</button>
+            <button id="btnCamPan" type="button" class="cam-btn" aria-label="Pan mode" aria-pressed="false" title="Pan mode: drag to move the board">✥</button>
+          </div>
+        </div>
         <div id="board" class="board">
           <div class="board-center">
             <img src="/assets/board-center.png" alt="" class="center-art" />
@@ -117,11 +139,22 @@
       </div>
     </div>
 
+    <!-- Name / Rename Modal -->
+    <div id="nameModal" class="modal hidden">
+      <div class="modal-card name-card">
+        <h2>What's your name?</h2>
+        <p class="name-sub">This is what other players see at the table.</p>
+        <input id="inputName" class="name-input" type="text" maxlength="18" autocomplete="off" spellcheck="false" placeholder="Your name" aria-label="Your name" />
+        <button id="btnSaveName" class="btn btn-primary btn-block" type="button">Save Name</button>
+      </div>
+    </div>
+
     <!-- Toast -->
     <div id="toast" class="toast hidden"></div>
   </div>
 
   <script src="/sfx.js?v=16"></script>
-  <script src="/app.js?v=16"></script>
+  <script src="/board3d.js?v=32"></script>
+  <script src="/app.js?v=31"></script>
 </body>
 </html>

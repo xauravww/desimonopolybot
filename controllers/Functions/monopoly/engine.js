@@ -452,6 +452,10 @@ function checkWinner(game) {
     game.status = "finished";
     game.winnerId = alive[0].id;
     addLog(game, `🏆 ${alive[0].name} WINS Desi Monopoly with ${formatRupees(getNetWorth(game, alive[0]))} net worth!`);
+  } else if (alive.length === 0 && game.status === "playing") {
+    game.status = "finished";
+    game.winnerId = null;
+    addLog(game, "🏁 Everyone left the table — no winner this time.");
   }
 }
 
@@ -862,16 +866,7 @@ export function unmortgageProperty(game, playerId, tileIndex) {
   return { ok: true, cost };
 }
 
-export function endTurn(game, playerId) {
-  const player = getCurrentPlayer(game);
-  if (game.status !== "playing") return { ok: false, error: "Game not active." };
-  if (!player || player.id !== String(playerId)) return { ok: false, error: "Not your turn." };
-  if (!player.bankrupt) {
-    if (!game.hasRolled) return { ok: false, error: "Roll the dice first!" };
-    if (game.pendingBuy !== null) return { ok: false, error: "Buy or skip the property first!" };
-    if (game.canRollAgain) return { ok: false, error: "You rolled doubles — roll again!" };
-  }
-
+function advanceTurn(game) {
   game.lastCard = null;
   game.lastRentEvent = null;
   game.lastTaxEvent = null;
@@ -897,6 +892,49 @@ export function endTurn(game, playerId) {
     game.lastMove = { playerId: next.id, fromPos: next.pos, toPos: next.pos, teleport: true };
     addLog(game, `➡️ ${whoseTurn(next.name)}`);
   }
+  return next;
+}
+
+export function endTurn(game, playerId) {
+  const player = getCurrentPlayer(game);
+  if (game.status !== "playing") return { ok: false, error: "Game not active." };
+  if (!player || player.id !== String(playerId)) return { ok: false, error: "Not your turn." };
+  if (!player.bankrupt) {
+    if (!game.hasRolled) return { ok: false, error: "Roll the dice first!" };
+    if (game.pendingBuy !== null) return { ok: false, error: "Buy or skip the property first!" };
+    if (game.canRollAgain) return { ok: false, error: "You rolled doubles — roll again!" };
+  }
+
+  const next = advanceTurn(game);
   checkWinner(game);
   return { ok: true, nextPlayer: next };
+}
+
+// Voluntary exit. Lobby = give the seat back; mid-match = you're out and your
+// places return to the bank, so the last player standing wins automatically.
+export function leaveGame(game, playerId) {
+  const player = getPlayerById(game, playerId);
+  if (!player) return { ok: false, error: "You're not at this table." };
+  if (game.status === "finished") return { ok: false, error: "This match is already over." };
+
+  if (game.status === "lobby") {
+    game.players = game.players.filter((p) => p.id !== player.id);
+    game.currentIndex = Math.min(game.currentIndex, Math.max(0, game.players.length - 1));
+    addLog(game, `👋 ${player.name} left the lobby.`);
+    return { ok: true, left: true, empty: game.players.length === 0 };
+  }
+
+  if (player.bankrupt) return { ok: false, error: "You're already out of this match." };
+
+  player.bankrupt = true;
+  player.cash = 0;
+  for (const [idxStr, st] of Object.entries(game.properties || {})) {
+    if (String(st.ownerId) === String(player.id)) delete game.properties[idxStr];
+  }
+  addLog(game, `👋 ${player.name} left the match. Their places are back on the market.`);
+
+  const wasTheirTurn = getCurrentPlayer(game)?.id === player.id;
+  if (wasTheirTurn) advanceTurn(game);
+  checkWinner(game);
+  return { ok: true, left: true, winnerId: game.winnerId || null };
 }

@@ -47,6 +47,10 @@ async function askLLM(systemPrompt, userPrompt, maxTokens = 65) {
   }
 }
 
+// The model writes prose only. Any figure it invents is rejected outright so a
+// line can never contradict the real cash/price shown on the board.
+const CLAIMED_FIGURE = /[0-9]|₹|\b(?:thousand|lakh|lakhs|crore|hundred|rupees|paisa|rs)\b/i;
+
 function cleanQuip(text) {
   if (!text) return "";
   let s = String(text)
@@ -58,6 +62,7 @@ function cleanQuip(text) {
   const commaCount = (s.match(/,/g) || []).length;
   const hasHindiLeak = /\b(arre|arey|beta|yaar|accha|achha|bhai|paisa|vasool|chalta|hai|ek|nahi|kya|abhi|bahut|baap)\b/i.test(s);
   if (commaCount >= 3 || hasHindiLeak || s.length < 4) return "";
+  if (CLAIMED_FIGURE.test(s)) return "";
   if (s.length > 120) s = s.slice(0, 117).trim() + "...";
   return s;
 }
@@ -132,7 +137,7 @@ Strict rules:
 - Use 100% PURE, clear English ONLY. NO Hindi words at all so text-to-speech pronounces every word cleanly.
 - Sound like a real friendly person chatting on WhatsApp.
 - Avoid commas! Use at most 1 comma total or none at all. Write short crisp sentences.
-- Spell out abbreviations naturally (say "rupees" instead of symbols, say "thousand" instead of "k").
+- NEVER mention money amounts or any numbers. No digits and no number words like thousand lakh or rupees. Talk about the feeling or the plan instead.
 - NEVER tell someone else to buy a property that YOU just landed on.
 - Max 13 words. Output ONLY the line with no quotes and no markdown.`;
 }
@@ -191,8 +196,9 @@ Rules:
 - Use 100% PURE English only (zero Hindi words so text-to-speech reads cleanly).
 - Avoid commas! Max 1 comma or none. Max 13 words.
 - Sound like a real friendly player teasing or reacting naturally.
+- NEVER mention money amounts or any numbers. No digits and no number words like thousand lakh or rupees.
 - Output ONLY your reply line, no quotes.`;
-  const usr = `${userName} said in table chat: "${String(userText || "").slice(0, 120)}". Your cash: ${formatRupees(aiPlayer.cash)}.`;
+  const usr = `${userName} said in table chat: "${String(userText || "").slice(0, 120)}". Reply to that.`;
   const raw = await askLLM(sys, usr, 48);
   return cleanQuip(raw) || `Good one ${userName}. Let the dice decide this round.`;
 }
