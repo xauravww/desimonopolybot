@@ -2,6 +2,10 @@
 
 <img src="docs/screenshots/lobby.png" alt="Desi Monopoly Lobby Banner" width="100%" />
 
+<br />
+
+<img src="assets/monopoly/bot-avatar.png" alt="Desi Monopoly Bot Avatar" width="132" />
+
 # 🎲 Desi Monopoly Bot (`@DesiMonopolyGameBot`)
 
 **Indian Edition Monopoly for Telegram** — play inside any chat **or** launch the full **Telegram Mini App** with real sound effects, free neural English TTS voices, animated token hops, live table chat, an automatic AI Banker, and smart AI players.
