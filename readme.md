@@ -1,86 +1,92 @@
+<div align="center">
+
+<img src="docs/screenshots/lobby.png" alt="Desi Monopoly Lobby Banner" width="100%" />
+
 # 🎲 Desi Monopoly Bot (`@funwalabot`)
 
-**Indian Edition Monopoly** built for Telegram — playable right inside any group/DM **and** as a full interactive **Telegram Mini App** with real sound effects, free neural English TTS voices, animated tokens, live table chat, an automatic AI Banker, and AI opponents!
+**Indian Edition Monopoly for Telegram** — play inside any chat **or** launch the full **Telegram Mini App** with real sound effects, free neural English TTS voices, animated token hops, live table chat, an automatic AI Banker, and smart AI players.
 
-- **Telegram Bot:** [`@funwalabot`](https://t.me/funwalabot) (`https://t.me/funwalabot`)
-- **Live Mini App:** [`https://funwalabot.bysaurav.com`](https://funwalabot.bysaurav.com)
-- **Repository:** `xauravww/desimonopolybot` *(formerly `xauravww/xauravww-tg-userbot`)*
+[![Telegram Bot](https://img.shields.io/badge/Telegram-%40funwalabot-26A5E4?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/funwalabot)
+[![Mini App](https://img.shields.io/badge/Live_Mini_App-funwalabot.bysaurav.com-D4A037?style=for-the-badge)](https://funwalabot.bysaurav.com)
+[![Node](https://img.shields.io/badge/Node.js-18%2B-339933?style=for-the-badge&logo=node.js&logoColor=white)](package.json)
+
+</div>
+
+---
+
+## 🖼️ Visual Showcase
+
+### Live Animated Turn Movement & Active Beacon
+<p align="center">
+  <img src="docs/screenshots/gameplay.gif" alt="Desi Monopoly Animated Move" width="420" />
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/board.png" alt="Desi Monopoly Live Board" width="420" />
+</p>
+
+### Illustrated Event Cards & Property Info
+<p align="center">
+  <img src="docs/screenshots/card-kismat.png" alt="Kismat Lucky Card" width="38%" />
+  <img src="docs/screenshots/card-chanda.png" alt="Chanda Bonus Card" width="38%" />
+  <img src="docs/screenshots/property-card.png" alt="Antilia Lane Property Info Card" width="21%" />
+</p>
 
 ---
 
 ## ✨ Features
 
 ### 🎮 Two Ways to Play (Same Live Redis Game State)
-1. **Telegram Mini App (`miniapp/`):**
-   - Full mobile-first **11×11 interactive board** with unique mini hint icons on all 40 squares, houses/multi-hotel badges, owner dots, and custom generated art assets (`assets/monopoly/`).
-   - **Animated dice & hopping tokens** synced across all players every `1.5s`.
-   - **Synthesized Web Audio SFX** (dice rattle, pawn hops, pass-Chalo chime, cash register, rent drop, build hammer, Lucky/Bonus chimes, Thana siren, winner fanfare).
-   - **Free Neural Indian English TTS** (`node-edge-tts` + automatic free Google `en-IN` backup), played through Web Audio API so **every player at the table** hears every move, landing, card, and AI reaction live.
-   - **Live Player & AI Table Chat** (`💬`) with quick reaction chips, unread badge, and AI replies.
-   - **AI Banker** (`🏦`) tracking Chai Tapri pot, cash in play, places sold, houses, hotels, station/service levels, and paused-rent places.
-   - **1-tap Private Room Invites** (`📨 Invite Friend` → `https://t.me/funwalabot?start=join_<roomCode>`) that auto-create the room in Redis and drop friends straight into your lobby.
-2. **In-Chat Telegram Bot (`bot.js`, official Bot API via `grammy`):**
-   - Works in any DM or group chat with just a `BOT_TOKEN` (no MTProto `API_KEY`/`API_HASH`/`SESSION_STRING` needed).
-   - Sends **looping H.264 MP4 board animations** showing the active token hopping with a golden trail and pulsing `<NAME> HERE` beacon, plus **Property Info**, **Kismat**, and **Chanda** cards.
+- **Interactive Telegram Mini App (`miniapp/`):**
+  - Clean mobile-first **11×11 board** with unique mini hint icons on all 40 squares, houses/multi-hotel badges (`H2`–`H4`), owner dots, and bespoke artwork.
+  - **Synced animations** (`1.5s` live poll) with spinning dice and hopping tokens across every player's phone/PC.
+  - **Web Audio SFX** — dice rattle, pawn hops, pass-Chalo chime, cash register, rent drop, build hammer, Lucky/Bonus chimes, Thana siren, and winner fanfare.
+  - **Synced Free Neural TTS** — `node-edge-tts` Indian English voices (with automatic free Google `en-IN` fallback) decoded directly through Web Audio API so **every player** hears moves, landings, cards, and AI reactions live.
+  - **Live Table Chat (`💬`)** with 1-tap reaction chips, unread indicator, and natural pure-English AI replies.
+  - **AI Banker (`🏦`)** showing Chai Tapri pot, cash in play, places sold, houses, hotels, station/service upgrade levels, and paused-rent places.
+  - **1-tap Private Room Invites** (`📨 Invite Friend` → `https://t.me/funwalabot?start=join_<roomCode>`) that auto-create the room in Redis and drop friends straight into your lobby.
+- **In-Chat Telegram Bot (`bot.js`, official Bot API via `grammy`):**
+  - Requires only `BOT_TOKEN` from `@BotFather`.
+  - Sends looping **H.264 MP4** board animations, **Property Info**, **Kismat**, and **Chanda** cards right inside any group or DM.
 
-### 🇮🇳 Indian Edition Board & Rules
-- **40 Desi Squares:** `CHALO` (`+₹2,000`), `Chandni Chowk` → `Antilia Lane`, `THANA` (Jail), `CHAI TAPRI` (Free Parking pot collecting taxes/fines), `KISMAT` (Lucky Cards), `CHANDA` (Bonus Cards), 4 Train Stations (`Mumbai Local`, `Delhi Metro`, `Vande Bharat`, `Howrah Express`), and 2 Services (`Tata Power`, `Jio Fiber`).
-- **Indian "Business" Land-to-Build Rule:** You can **only** build or upgrade when you land on your own place after rolling (no full-color-set wait required).
+### 🇮🇳 Indian Edition Board & Upgrade Rules
+- **40 Desi Squares:** `CHALO` (`+₹2,000`), `Chandni Chowk` → `Antilia Lane`, `THANA` (Jail), `CHAI TAPRI` (Free Parking pot), `KISMAT` (Lucky Cards), `CHANDA` (Bonus Cards), 4 Trains, and 2 Services.
+- **Indian "Business" Land-to-Build Rule:** Build or upgrade **only** when you land on your own place after rolling (no full-color-set wait required):
   - **Color Places:** `1–4 Houses` → `1–4 Hotels` (each extra hotel adds `+40%` rent).
-  - **Trains / Stations:** `Platform` (`+₹250`) → `AC Lounge` (`+₹600`) → `Express Line` (`+₹1,100`) → `Bullet Hub` (`+₹1,800`).
-  - **Tata Power:** `Substation` → `Solar Plant` → `Smart Grid` → `Power Hub` (`+20× dice` each).
-  - **Jio Fiber:** `WiFi Node` → `Fiber Hub` → `5G Tower` → `Cloud Core` (`+20× dice` each).
-- **Cash Loans (plain-English UI):** Pause rent on any owned place to get 50% cash immediately; pay back `+10%` later to restore rent.
+  - **Trains (`Mumbai Local`, `Delhi Metro`, `Vande Bharat`, `Howrah Express`):** `Platform` (`+₹250`) → `AC Lounge` (`+₹600`) → `Express Line` (`+₹1,100`) → `Bullet Hub` (`+₹1,800`).
+  - **Tata Power (`₹750` / level, `+20× dice` each):** `Substation` → `Solar Plant` → `Smart Grid` → `Power Hub`.
+  - **Jio Fiber (`₹750` / level, `+20× dice` each):** `WiFi Node` → `Fiber Hub` → `5G Tower` → `Cloud Core`.
+- **Plain-English Cash Loans:** Pause rent on an owned place to get `50%` cash instantly; restore rent later for loan `+10%`.
 
-### 🤖 Smart AI Players
-- Add `ChachaJi`, `StartupBro`, `AuntyJi`, or `JugaadKing` to fill any open seat.
-- Powered by any **OpenAI-compatible server** (`CUSTOM_OPENAI_BASE_URL`, e.g., local `opencode-wrapper` on port `3010`) with clean pure-English first-person chat, natural TTS voices, and deterministic fallback if offline.
+### 🤖 Smart AI Opponents
+Fill open seats with **`ChachaJi`**, **`StartupBro`**, **`AuntyJi`**, or **`JugaadKing`** — powered by any OpenAI-compatible server (`CUSTOM_OPENAI_BASE_URL`) with clean pure-English banter and automatic deterministic fallback.
 
 ---
 
 ## 🛠️ Setup & Run
 
-### 1. Install
 ```bash
 git clone git@github.com:xauravww/desimonopolybot.git
 cd desimonopolybot
 npm install
+cp .env.example .env   # add BOT_TOKEN (+ optional AI key)
 ```
 
-### 2. Configure `.env`
-```env
-# Official Telegram Bot API (grammy / bot.js)
-BOT_TOKEN=your_botfather_token
-MINIAPP_PORT=3025
-MINIAPP_URL=https://funwalabot.bysaurav.com
+Start locally or with PM2:
 
-# Local Redis (required for live multiplayer state)
-REDIS_HOST=127.0.0.1
-REDIS_PORT=6379
-REDIS_USERNAME=
-REDIS_PASSWORD=
-
-# OpenAI-compatible AI server (optional — falls back to smart heuristics)
-CUSTOM_OPENAI_BASE_URL=http://127.0.0.1:3010
-CUSTOM_OPENAI_API_KEY=your_key
-CUSTOM_OPENAI_MODEL=deepseek/deepseek-v4.1-flash:free
-```
-
-### 3. Run (or with PM2)
 ```bash
 # Direct
-npm run bot
+npm start
 
-# Production via PM2
+# Production (PM2)
 pm2 start bot.js --name funwalabot --time
 pm2 save
 ```
 
-> **Note:** Legacy GramJS userbot (`server.js`) is still kept in the repo for reference, but **`bot.js` (`@funwalabot`)** is the recommended official Bot API entrypoint.
+*(Requires a running Redis instance at `REDIS_HOST:REDIS_PORT` and `ffmpeg` in `PATH` for MP4 board animations in chat.)*
 
 ---
 
 ## 🎮 Bot Commands
+
 | Command | Action |
 |---|---|
 | `/monopoly` or `/m` | Open a new lobby or show the live board |
@@ -93,23 +99,26 @@ pm2 save
 
 ---
 
-## 📁 Project Structure
+## 📁 Structure
+
 ```text
 bot.js                              # Official Telegram Bot API runner (grammy)
-assets/monopoly/                    # Custom board centerpiece, lobby & card art
-controllers/Functions/monopoly/
-  board-data.js                     # 40 Desi squares, decks, upgrade tiers, personas
-  engine.js                         # Redis-backed game engine & land-to-build rules
-  ai-player.js                      # OpenAI-compatible AI decisions & pure-English chat
-  renderer.js                       # @napi-rs/canvas + ffmpeg MP4/PNG renderer
-  handler.js                        # Legacy GramJS command/callback adapter
+assets/monopoly/                    # Custom board centerpiece, lobby & card artwork
+controllers/
+  Functions/monopoly/
+    board-data.js                   # 40 Desi squares, decks, upgrade tiers, AI personas
+    engine.js                       # Redis-backed game engine & land-to-build rules
+    ai-player.js                    # OpenAI-compatible AI decisions & chat replies
+    renderer.js                     # @napi-rs/canvas + ffmpeg MP4/PNG renderer
+  utils/redis.js                    # Shared Redis client
 miniapp/
-  server.js                         # Express API, initData HMAC auth, TTS cache/failover
+  server.js                         # Express API, Telegram initData auth, TTS failover
   public/
     index.html                      # Mobile-first Telegram Mini App shell
     styles.css                      # Royal teal & parchment tabletop theme
-    sfx.js                          # Web Audio API SFX + MP3 TTS queue engine
+    sfx.js                          # Web Audio SFX + MP3 TTS queue engine
     app.js                          # Live 11x11 board, chat, AI Banker, room invites
+docs/screenshots/                   # README showcase renders & animated GIF
 ```
 
 ---
