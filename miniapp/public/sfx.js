@@ -1,0 +1,263 @@
+// Zero-dependency Web Audio API tabletop sound engine for Desi Monopoly
+class SoundEngine {
+  constructor() {
+    this.ctx = null;
+    this.muted = localStorage.getItem("dm_muted") === "1";
+    this.voiceMuted = localStorage.getItem("dm_voice_muted") === "1";
+    this.currentSource = null;
+    this.currentAudio = null;
+    this.speechQueue = [];
+    this.speaking = false;
+    this.watchdog = null;
+  }
+
+  setVoiceMuted(m) {
+    this.voiceMuted = Boolean(m);
+    localStorage.setItem("dm_voice_muted", this.voiceMuted ? "1" : "0");
+    if (this.voiceMuted) this.stopSpeech();
+  }
+
+  stopSpeech() {
+    this.speechQueue = [];
+    this.speaking = false;
+    clearTimeout(this.watchdog);
+    this.watchdog = null;
+    try {
+      if (this.currentSource) {
+        this.currentSource.onended = null;
+        this.currentSource.stop();
+        this.currentSource.disconnect();
+        this.currentSource = null;
+      }
+    } catch {}
+    try {
+      if (this.currentAudio) {
+        this.currentAudio.pause();
+        this.currentAudio.src = "";
+        this.currentAudio = null;
+      }
+      window.speechSynthesis?.cancel?.();
+    } catch {}
+  }
+
+  speak(text, persona = "narrator", interrupt = false) {
+    if (this.muted || this.voiceMuted) return;
+    const clean = String(text || "").replace(/[^\w\s₹.,!?'"-]/g, "").trim().slice(0, 150);
+    if (!clean) return;
+    if (interrupt) this.stopSpeech();
+    if (this.speechQueue.length >= 4) this.speechQueue.shift();
+    this.speechQueue.push({ clean, persona });
+    if (!this.speaking) this._drainSpeech();
+  }
+
+  async _drainSpeech() {
+    clearTimeout(this.watchdog);
+    this.watchdog = null;
+    if (this.muted || this.voiceMuted || this.speechQueue.length === 0) {
+      this.speaking = false;
+      return;
+    }
+    this.speaking = true;
+    const { clean, persona } = this.speechQueue.shift();
+    let advanced = false;
+    const next = () => {
+      if (advanced) return;
+      advanced = true;
+      clearTimeout(this.watchdog);
+      this.watchdog = null;
+      this.currentSource = null;
+      this.currentAudio = null;
+      setTimeout(() => this._drainSpeech(), 90);
+    };
+
+    // Safety watchdog: speaking queue can NEVER permanently deadlock!
+    this.watchdog = setTimeout(next, 9000);
+
+    const fallbackBrowser = () => {
+      try {
+        if (!window.speechSynthesis) return next();
+        const u = new SpeechSynthesisUtterance(clean);
+        u.lang = "en-IN";
+        u.rate = 1.03;
+        u.onend = next;
+        u.onerror = next;
+        window.speechSynthesis.speak(u);
+      } catch {
+        next();
+      }
+    };
+
+    const url = `/api/tts?persona=${encodeURIComponent(persona)}&text=${encodeURIComponent(clean)}`;
+
+    // PRIMARY: Play MP3 directly through Web Audio API (same AudioContext that plays dice/hop SFX!)
+    // Bypasses HTMLAudioElement autoplay blocks on ALL desktop/mobile browsers & background polls!
+    try {
+      this.unlock();
+      if (this.ctx) {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`TTS HTTP ${res.status}`);
+        const arr = await res.arrayBuffer();
+        const audioBuf = await this.ctx.decodeAudioData(arr);
+        if (this.ctx.state === "suspended") {
+          await this.ctx.resume().catch(() => {});
+        }
+        const src = this.ctx.createBufferSource();
+        src.buffer = audioBuf;
+        const gain = this.ctx.createGain();
+        gain.gain.value = 1.0;
+        src.connect(gain);
+        gain.connect(this.ctx.destination);
+        this.currentSource = src;
+        src.onended = next;
+        src.start(0);
+        return;
+      }
+    } catch {
+      // Fall through to HTMLAudio / Web Speech fallback
+    }
+
+    // SECONDARY: HTMLAudio fallback
+    try {
+      const audio = new Audio(url);
+      audio.volume = 0.95;
+      this.currentAudio = audio;
+      audio.onended = next;
+      audio.onerror = fallbackBrowser;
+      audio.play().catch(fallbackBrowser);
+    } catch {
+      fallbackBrowser();
+    }
+  }
+
+  unlock() {
+    if (!this.ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) this.ctx = new AC();
+    }
+    if (this.ctx && this.ctx.state === "suspended") {
+      this.ctx.resume().catch(() => {});
+    }
+  }
+
+  setMuted(m) {
+    this.muted = Boolean(m);
+    localStorage.setItem("dm_muted", this.muted ? "1" : "0");
+  }
+
+  tone(freq, dur = 0.12, type = "triangle", gainPeak = 0.14, delay = 0, freqEnd = null) {
+    if (this.muted) return;
+    this.unlock();
+    if (!this.ctx) return;
+    const t0 = this.ctx.currentTime + delay;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, t0);
+    if (freqEnd !== null) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), t0 + dur);
+    }
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(gainPeak, t0 + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    osc.connect(g);
+    g.connect(this.ctx.destination);
+    osc.start(t0);
+    osc.stop(t0 + dur + 0.02);
+  }
+
+  noiseBurst(dur = 0.04, gainPeak = 0.12, delay = 0, bandFreq = 1600) {
+    if (this.muted) return;
+    this.unlock();
+    if (!this.ctx) return;
+    const sr = this.ctx.sampleRate;
+    const len = Math.max(1, Math.floor(sr * dur));
+    const buf = this.ctx.createBuffer(1, len, sr);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.frequency.value = bandFreq;
+    filter.Q.value = 1.4;
+    const g = this.ctx.createGain();
+    g.gain.value = gainPeak;
+    src.connect(filter);
+    filter.connect(g);
+    g.connect(this.ctx.destination);
+    src.start(this.ctx.currentTime + delay);
+  }
+
+  click() {
+    this.tone(520, 0.05, "triangle", 0.08, 0, 320);
+  }
+
+  diceRoll() {
+    // Realistic multi-bounce wooden dice clatter
+    const offsets = [0, 0.06, 0.11, 0.18, 0.25, 0.34, 0.45];
+    offsets.forEach((d, i) => {
+      const f = 900 + Math.random() * 1400;
+      this.noiseBurst(0.035, 0.18 - i * 0.015, d, f);
+      this.tone(180 + Math.random() * 110, 0.03, "square", 0.04, d, 90);
+    });
+  }
+
+  hop(stepIndex = 0) {
+    const pitch = 290 + (stepIndex % 8) * 32;
+    this.tone(pitch, 0.065, "triangle", 0.13, 0, pitch * 1.18);
+    this.noiseBurst(0.02, 0.05, 0, 1200);
+  }
+
+  passGo() {
+    [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+      this.tone(f, 0.22, "triangle", 0.12, i * 0.075);
+    });
+  }
+
+  buy() {
+    // Cash register ka-ching!
+    this.tone(1046.5, 0.12, "sine", 0.14, 0);
+    this.tone(1567.98, 0.34, "sine", 0.16, 0.06);
+    this.noiseBurst(0.05, 0.07, 0, 3800);
+  }
+
+  rent() {
+    this.tone(440, 0.13, "sawtooth", 0.07, 0, 310);
+    this.tone(310, 0.22, "sawtooth", 0.07, 0.11, 190);
+  }
+
+  build() {
+    this.noiseBurst(0.04, 0.16, 0, 650);
+    this.tone(180, 0.08, "triangle", 0.18, 0, 95);
+    this.noiseBurst(0.04, 0.16, 0.12, 750);
+    this.tone(240, 0.09, "triangle", 0.16, 0.12, 120);
+    this.tone(784, 0.2, "sine", 0.09, 0.22);
+  }
+
+  kismat() {
+    [587.33, 739.99, 880, 1174.66, 1479.98].forEach((f, i) => {
+      this.tone(f, 0.24, "sine", 0.1, i * 0.055);
+    });
+  }
+
+  chanda() {
+    [392, 523.25, 659.25, 783.99].forEach((f, i) => {
+      this.tone(f, 0.26, "triangle", 0.11, i * 0.07);
+    });
+  }
+
+  jail() {
+    this.tone(680, 0.16, "sawtooth", 0.08, 0, 440);
+    this.tone(680, 0.16, "sawtooth", 0.08, 0.18, 440);
+    this.tone(560, 0.25, "sawtooth", 0.07, 0.36, 300);
+  }
+
+  win() {
+    [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => {
+      this.tone(f, 0.45, "triangle", 0.14, i * 0.09);
+    });
+  }
+}
+
+window.dmSfx = new SoundEngine();

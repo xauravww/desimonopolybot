@@ -24,6 +24,7 @@ import geminiChatHistoryManager from "./Functions/gemini/geminiChatHistoryManage
 import chatHistoryManager from "./Functions/gemini/chatHistoryManager.js";
 import { searchQuery } from "./Functions/search.js";
 import { readUrlContent } from "./Functions/url-reader.js";
+import { handleMonopolyCommand } from "./Functions/monopoly/handler.js";
 import { Button } from "telegram/tl/custom/button.js";
 import { CallbackQuery } from "telegram/events/CallbackQuery.js";
 import { redisClient } from "./utils/redis.js";
@@ -112,12 +113,20 @@ async function eventPrint(event) {
     '/gif', 'gif', '/fun', 'fun', '/ping', 'ping',
     '/userid', 'userid', '/stop', 'stop', '/ask', 'ask', '/gen', '/song',
     '/lyrics', 'lyrics', '/about', 'about', '/start', 'start', '/help', 'help',
-    '/set', 'set', '/cgender', '/search'
+    '/set', 'set', '/cgender', '/search', '/monopoly', '/m'
   ];
 
   // Function to check if the message text starts with any command
   function startsWithAnyCommand(msgText, commands) {
     return commands.some(command => msgText.startsWith(command));
+  }
+
+  // **Desi Monopoly Game Commands**
+  const trimmedCmd = msgText.trim();
+  if (trimmedCmd === "/monopoly" || trimmedCmd.startsWith("/monopoly ") || trimmedCmd.startsWith("/monopoly@") ||
+      trimmedCmd === "/m" || trimmedCmd.startsWith("/m ") || trimmedCmd.startsWith("/m@")) {
+    queueRequest(handleMonopolyCommand, 1, chat, msgID, message.text, sender, event);
+    return;
   }
 
   // **YouTube Link Detection**

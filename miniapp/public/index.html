@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Desi Monopoly — Indian Edition</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@700;900&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css?v=15" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top compact bar -->
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-badge">₹</span>
+        <div>
+          <div class="brand-title">Desi Monopoly</div>
+          <div id="turnPill" class="brand-sub">Loading table…</div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button id="btnBank" class="icon-btn" aria-label="AI Banker" title="AI Banker">🏦</button>
+        <button id="btnChat" class="icon-btn chat-btn" aria-label="Table Chat" title="Chat">💬<span id="chatDot" class="chat-dot hidden"></span></button>
+        <button id="btnSound" class="icon-btn" aria-label="Toggle Sound" title="Sound">🔊</button>
+        <button id="btnMenu" class="icon-btn" aria-label="Game Menu" title="Menu">⋯</button>
+      </div>
+    </header>
+
+    <!-- Lobby View -->
+    <section id="lobbyView" class="view hidden">
+      <div class="lobby-card">
+        <div class="lobby-hero">
+          <img src="/assets/banner-lobby.png" alt="Desi Monopoly" />
+          <div class="lobby-hero-scrim">
+            <span class="pill-gold">INDIAN EDITION • ₹</span>
+            <h1>DESI MONOPOLY</h1>
+            <p>Mumbai • Delhi • Bengaluru • Kismat Cards • AI Bots</p>
+          </div>
+        </div>
+        <div class="lobby-body">
+          <div id="lobbySeats" class="seat-grid"></div>
+          <div id="lobbyControls" class="lobby-btns"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Game View -->
+    <section id="gameView" class="view hidden">
+      <!-- Live board container -->
+      <div class="board-stage">
+        <div id="board" class="board">
+          <div class="board-center">
+            <img src="/assets/board-center.png" alt="" class="center-art" />
+            <div class="center-hud">
+              <div class="center-eyebrow">INDIAN EDITION</div>
+              <div class="center-title">DESI<br />MONOPOLY</div>
+              <div class="dice-row">
+                <div id="die1" class="die" data-val="1"></div>
+                <div id="die2" class="die" data-val="6"></div>
+              </div>
+              <div id="potBadge" class="pot-badge">☕ POT ₹0</div>
+            </div>
+          </div>
+          <!-- 40 squares + animated token layer injected by app.js -->
+          <div id="tokenLayer" class="token-layer"></div>
+        </div>
+      </div>
+
+      <!-- Current Tile Spotlight (crisp readable card) -->
+      <button id="spotlightBar" class="spotlight-bar hidden" type="button"></button>
+
+      <!-- Single clean status + AI chat card (tap to open full activity log) -->
+      <button id="statusCard" class="status-card hidden" type="button"></button>
+
+      <!-- Player Scoreboard Strip -->
+      <div id="playersStrip" class="players-strip"></div>
+
+      <!-- Fixed spacious Bottom Action Dock -->
+      <div id="actionDock" class="action-dock"></div>
+    </section>
+
+    <!-- Winner Overlay -->
+    <div id="winnerModal" class="modal hidden">
+      <div class="modal-card winner-card">
+        <div class="winner-crown">🏆</div>
+        <h2>CHAMPION!</h2>
+        <div id="winnerName" class="winner-name">—</div>
+        <div id="winnerStats" class="winner-stats"></div>
+        <button id="btnWinnerNew" class="btn btn-primary btn-block">🔄 Play Again</button>
+      </div>
+    </div>
+
+    <!-- Kismat / Chanda Event Card Modal -->
+    <div id="eventModal" class="modal hidden">
+      <div class="modal-card event-card">
+        <img id="eventArt" src="" alt="" class="event-art" />
+        <div class="event-body">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+            <span id="eventBadge" class="event-badge">KISMAT</span>
+            <span id="eventWho" class="event-who"></span>
+          </div>
+          <h3 id="eventTitle"></h3>
+          <p id="eventText"></p>
+          <button id="btnCloseEvent" class="btn btn-primary btn-block">Got It</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Property Deed / Build / Cash Sheet Modal -->
+    <div id="sheetModal" class="modal hidden">
+      <div class="modal-card sheet-card">
+        <button id="btnCloseSheet" class="sheet-close" aria-label="Close">✕</button>
+        <div id="sheetContent"></div>
+      </div>
+    </div>
+
+    <!-- Toast -->
+    <div id="toast" class="toast hidden"></div>
+  </div>
+
+  <script src="/sfx.js?v=15"></script>
+  <script src="/app.js?v=15"></script>
+</body>
+</html>

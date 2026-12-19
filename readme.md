@@ -1,165 +1,118 @@
-# 🌟 @funwalabot 🌟
+# 🎲 Desi Monopoly Bot (`@funwalabot`)
 
-## Telegram Bot Designed for @shhhhhfirkoih
+**Indian Edition Monopoly** built for Telegram — playable right inside any group/DM **and** as a full interactive **Telegram Mini App** with real sound effects, free neural English TTS voices, animated tokens, live table chat, an automatic AI Banker, and AI opponents!
 
-Live Link : `https://t.me/funwalabot`
-
-Welcome to the official repository of `@funwalabot` (formerly 🪦xaurav_assistant_bot 🪦) This bot is designed to cater to a variety of tasks and functionalities for Telegram users, whether in group chats, channels, or direct messages.
-
----
-
-use `/help` for all commands
-
-<details>
-<summary>Expand to View Demo</summary>
-<img src="https://cdn.jsdelivr.net/gh/sauravtechno/main-d@main/assets/test/help_menu.webp" alt="Help Menu">
-</details>
-
-# 📜 Features and Commands
-
-### Latency Check
-
-`/ping` — Check the bot's uptime and responsiveness.
-
-<details>
-<summary>Expand to View Demo</summary>
-<img src="https://cdn.jsdelivr.net/gh/sauravtechno/main-d@main/assets/test/ping.webp" alt="Ping Command">
-</details>
-
-### YouTube to MP3
-
-`/song <song_name>` — Convert YouTube videos to MP3 by providing the song or video name.
-
-<details>
-<summary>Expand to View Demo</summary>
-<img src="https://cdn.jsdelivr.net/gh/sauravtechno/main-d@main/assets/test/SONG.webp" alt="Song Command">
-</details>
-
-### AI Chatbot
-
-`/ask <query>` — Query the Google Gemini API for answers or assistance.
-
-<details>
-<summary>Expand to View Demo</summary>
-<img src="https://cdn.jsdelivr.net/gh/sauravtechno/main-d@main/assets/test/ai-chat.webp" alt="AI Chat Command">
-</details>
-
-### GIF Generator
-
-`/gif` — Retrieve random GIFs from a specific channel.
-
-<details>
-<summary>Expand to View Demo</summary>
-<img src="https://cdn.jsdelivr.net/gh/sauravtechno/main-d@main/assets/test/GIF.webp" alt="GIF Command">
-</details>
-
-### Lyrics Finder
-
-`/lyrics <song_name> by <singer_name>` — Find the lyrics of popular or foreign songs.
-
-### AI Image Generation
-
-`/gen <prompt>` — Generate high-quality AI images.
-
-<details>
-<summary>Expand to View Demo</summary>
-<img src="https://cdn.jsdelivr.net/gh/sauravtechno/main-d@main/assets/test/ai-chat.webp" alt="Generate AI Image">
-</details>
-
-### Reel Transfer
-
-Transfer Instagram reels to Telegram channels with meta tags for easy querying.
-
-<details>
-<summary>Expand to View Demo</summary>
-<img src="https://cdn.jsdelivr.net/gh/sauravtechno/main-d@main/assets/test/main-reel-webp.webp" alt="Reel Forwarding">
-</details>
-
-### User ID Retrieval
-
-`/userid` — Retrieve your Telegram user ID.
-
-### Owner Commands
-
-`/stop <password>` — Stop the server (restricted access).
-
-### Fun Commands
-
-`/fun` — Trigger a fun response (use sparingly).
+- **Telegram Bot:** [`@funwalabot`](https://t.me/funwalabot) (`https://t.me/funwalabot`)
+- **Live Mini App:** [`https://funwalabot.bysaurav.com`](https://funwalabot.bysaurav.com)
+- **Repository:** `xauravww/desimonopolybot` *(formerly `xauravww/xauravww-tg-userbot`)*
 
 ---
 
-## 🚧 Status
+## ✨ Features
 
-- Bot Status: The bot is currently operational and running
-- Live Link : `https://t.me/funwalabot`
+### 🎮 Two Ways to Play (Same Live Redis Game State)
+1. **Telegram Mini App (`miniapp/`):**
+   - Full mobile-first **11×11 interactive board** with unique mini hint icons on all 40 squares, houses/multi-hotel badges, owner dots, and custom generated art assets (`assets/monopoly/`).
+   - **Animated dice & hopping tokens** synced across all players every `1.5s`.
+   - **Synthesized Web Audio SFX** (dice rattle, pawn hops, pass-Chalo chime, cash register, rent drop, build hammer, Lucky/Bonus chimes, Thana siren, winner fanfare).
+   - **Free Neural Indian English TTS** (`node-edge-tts` + automatic free Google `en-IN` backup), played through Web Audio API so **every player at the table** hears every move, landing, card, and AI reaction live.
+   - **Live Player & AI Table Chat** (`💬`) with quick reaction chips, unread badge, and AI replies.
+   - **AI Banker** (`🏦`) tracking Chai Tapri pot, cash in play, places sold, houses, hotels, station/service levels, and paused-rent places.
+   - **1-tap Private Room Invites** (`📨 Invite Friend` → `https://t.me/funwalabot?start=join_<roomCode>`) that auto-create the room in Redis and drop friends straight into your lobby.
+2. **In-Chat Telegram Bot (`bot.js`, official Bot API via `grammy`):**
+   - Works in any DM or group chat with just a `BOT_TOKEN` (no MTProto `API_KEY`/`API_HASH`/`SESSION_STRING` needed).
+   - Sends **looping H.264 MP4 board animations** showing the active token hopping with a golden trail and pulsing `<NAME> HERE` beacon, plus **Property Info**, **Kismat**, and **Chanda** cards.
+
+### 🇮🇳 Indian Edition Board & Rules
+- **40 Desi Squares:** `CHALO` (`+₹2,000`), `Chandni Chowk` → `Antilia Lane`, `THANA` (Jail), `CHAI TAPRI` (Free Parking pot collecting taxes/fines), `KISMAT` (Lucky Cards), `CHANDA` (Bonus Cards), 4 Train Stations (`Mumbai Local`, `Delhi Metro`, `Vande Bharat`, `Howrah Express`), and 2 Services (`Tata Power`, `Jio Fiber`).
+- **Indian "Business" Land-to-Build Rule:** You can **only** build or upgrade when you land on your own place after rolling (no full-color-set wait required).
+  - **Color Places:** `1–4 Houses` → `1–4 Hotels` (each extra hotel adds `+40%` rent).
+  - **Trains / Stations:** `Platform` (`+₹250`) → `AC Lounge` (`+₹600`) → `Express Line` (`+₹1,100`) → `Bullet Hub` (`+₹1,800`).
+  - **Tata Power:** `Substation` → `Solar Plant` → `Smart Grid` → `Power Hub` (`+20× dice` each).
+  - **Jio Fiber:** `WiFi Node` → `Fiber Hub` → `5G Tower` → `Cloud Core` (`+20× dice` each).
+- **Cash Loans (plain-English UI):** Pause rent on any owned place to get 50% cash immediately; pay back `+10%` later to restore rent.
+
+### 🤖 Smart AI Players
+- Add `ChachaJi`, `StartupBro`, `AuntyJi`, or `JugaadKing` to fill any open seat.
+- Powered by any **OpenAI-compatible server** (`CUSTOM_OPENAI_BASE_URL`, e.g., local `opencode-wrapper` on port `3010`) with clean pure-English first-person chat, natural TTS voices, and deterministic fallback if offline.
 
 ---
 
-## ⚙️ Installation
+## 🛠️ Setup & Run
 
-Follow these steps to set up and run the bot:
+### 1. Install
+```bash
+git clone git@github.com:xauravww/desimonopolybot.git
+cd desimonopolybot
+npm install
+```
 
-1. Clone the Repository
-   git clone https://github.com/xauravww/xauravww-tg-userbot.git
-   cd xauravww-tg-userbot
+### 2. Configure `.env`
+```env
+# Official Telegram Bot API (grammy / bot.js)
+BOT_TOKEN=your_botfather_token
+MINIAPP_PORT=3025
+MINIAPP_URL=https://funwalabot.bysaurav.com
 
-2. Install Dependencies
-   Make sure you have Node.js installed. Then, install the required dependencies:
-   npm install
+# Local Redis (required for live multiplayer state)
+REDIS_HOST=127.0.0.1
+REDIS_PORT=6379
+REDIS_USERNAME=
+REDIS_PASSWORD=
 
-3. Setup Environment Variables
-   Create a .env file in the root directory and add the following variables:
+# OpenAI-compatible AI server (optional — falls back to smart heuristics)
+CUSTOM_OPENAI_BASE_URL=http://127.0.0.1:3010
+CUSTOM_OPENAI_API_KEY=your_key
+CUSTOM_OPENAI_MODEL=deepseek/deepseek-v4.1-flash:free
+```
 
-## 🗂 Environment Structure
+### 3. Run (or with PM2)
+```bash
+# Direct
+npm run bot
 
-      API_KEY="your_api_key"
-      API_HASH="your_api_hash"
-      SESSION_STRING="your_session_string"
-      CRASH_PASS="your_crash_password"
-      GEMINI_API_KEY="your_gemini_api_key"
-      RENDER_BACKEND_URL="your_render_backend_url"
-      VERIFY_TOKEN="saurav"
-      BOT_STATUS_MESSAGE="Bot live status and about information"
-      TELEGRAM_REELS_CHANNEL_USERNAME="username without @"
-      GIFS_CHANNEL_USERNAME="username of channel without @ containing only gifs"
-      FILTERED_TEXT_GEMINI="add extra prompt text to apply filters to gemini output"
-      FREE_IMG_GEN_API="paste endpoint url here"
-      REPLICATE_API_VERSION="some_api_version"
-      REPLICATE_API_ENDPOINT="paste endpoint here"
-      FLUX_SCHNELL_API_ENDPOINT="paste endpoint here"
-      FLUX_SCHNELL_API_MODEL_SUFFIX="paste endpoint here"
-      DEV_USERNAME="@shhhhhfirkoih"
-      YT_DOWNLOADER_API_URL="api endpoint here"
-      MODEL_NAME_GEMINI="model name"
-      SYSTEM_INSTRUCTIONS_GEMINI="paste your system instructions"
-      OWNER_USERID="paste userid"
-      DEV2_USERNAME ="aatma_2502"
-      MY_AUDIO_CHANNEL ="username"
-      REDIS_USERNAME = "username"
-      REDIS_PASSWORD = "password"
-      REDIS_HOST = "host url"
-      REDIS_PORT = "port number"
+# Production via PM2
+pm2 start bot.js --name funwalabot --time
+pm2 save
+```
 
-1. Run the Bot
-   node server.js
+> **Note:** Legacy GramJS userbot (`server.js`) is still kept in the repo for reference, but **`bot.js` (`@funwalabot`)** is the recommended official Bot API entrypoint.
 
-   ***
+---
 
-## ℹ️ (Note)
+## 🎮 Bot Commands
+| Command | Action |
+|---|---|
+| `/monopoly` or `/m` | Open a new lobby or show the live board |
+| `/join` | Join the current lobby |
+| `/ai` | Add an AI bot opponent |
+| `/board` | Re-send the live animated board |
+| `/app` | Open the interactive Mini App with SFX & TTS |
+| `/reset` | Clear the current game |
+| `/help` | Show commands & rules |
 
-- To use reels forwarding, you need to have your own webhooks verified through the Instagram Graph API. If you are not familiar with it, you can contact me for assistance.
+---
 
-- Currently, this bot sends reels to `TELEGRAM_REELS_CHANNEL_USERNAME` telegram channel . As I do not have a business-approved account, I can only access reels shared to Instagram accounts added to my Meta app.
+## 📁 Project Structure
+```text
+bot.js                              # Official Telegram Bot API runner (grammy)
+assets/monopoly/                    # Custom board centerpiece, lobby & card art
+controllers/Functions/monopoly/
+  board-data.js                     # 40 Desi squares, decks, upgrade tiers, personas
+  engine.js                         # Redis-backed game engine & land-to-build rules
+  ai-player.js                      # OpenAI-compatible AI decisions & pure-English chat
+  renderer.js                       # @napi-rs/canvas + ffmpeg MP4/PNG renderer
+  handler.js                        # Legacy GramJS command/callback adapter
+miniapp/
+  server.js                         # Express API, initData HMAC auth, TTS cache/failover
+  public/
+    index.html                      # Mobile-first Telegram Mini App shell
+    styles.css                      # Royal teal & parchment tabletop theme
+    sfx.js                          # Web Audio API SFX + MP3 TTS queue engine
+    app.js                          # Live 11x11 board, chat, AI Banker, room invites
+```
 
-- For demonstration you can send your reels to my instagram account [@alpha_engineerz](https://instagram.com/alpha_engineerz) to see the reels in the telegram channel.
-  Please make sure to provide the link along with the video with meta tags.
-- You can login using bot as well as user account
-- You have to join the TELEGRAM_REELS_CHANNEL_USERNAME channel using bot/user account to forward reels to that channel.
+---
 
-## 🦾 Get Session String for User or Bot Account
-
-    https://gram.js.org/getting-started/authorization
-
-If you have any doubt feel free to contact me on my telegram account
-@shhhhhfirkoih
+## 📄 License
+ISC
