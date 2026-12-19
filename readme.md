@@ -2,12 +2,12 @@
 
 <img src="docs/screenshots/lobby.png" alt="Desi Monopoly Lobby Banner" width="100%" />
 
-# 🎲 Desi Monopoly Bot (`@funwalabot`)
+# 🎲 Desi Monopoly Bot (`@DesiMonopolyGameBot`)
 
 **Indian Edition Monopoly for Telegram** — play inside any chat **or** launch the full **Telegram Mini App** with real sound effects, free neural English TTS voices, animated token hops, live table chat, an automatic AI Banker, and smart AI players.
 
-[![Telegram Bot](https://img.shields.io/badge/Telegram-%40funwalabot-26A5E4?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/funwalabot)
-[![Mini App](https://img.shields.io/badge/Live_Mini_App-funwalabot.bysaurav.com-D4A037?style=for-the-badge)](https://funwalabot.bysaurav.com)
+[![Telegram Bot](https://img.shields.io/badge/Telegram-%40DesiMonopolyGameBot-26A5E4?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/DesiMonopolyGameBot)
+[![Mini App](https://img.shields.io/badge/Live_Mini_App-desi--monopoly.bysaurav.com-D4A037?style=for-the-badge)](https://desi-monopoly.bysaurav.com)
 [![Node](https://img.shields.io/badge/Node.js-18%2B-339933?style=for-the-badge&logo=node.js&logoColor=white)](package.json)
 
 </div>
@@ -42,7 +42,7 @@
   - **Synced Free Neural TTS** — `node-edge-tts` Indian English voices (with automatic free Google `en-IN` fallback) decoded directly through Web Audio API so **every player** hears moves, landings, cards, and AI reactions live.
   - **Live Table Chat (`💬`)** with 1-tap reaction chips, unread indicator, and natural pure-English AI replies.
   - **AI Banker (`🏦`)** showing Chai Tapri pot, cash in play, places sold, houses, hotels, station/service upgrade levels, and paused-rent places.
-  - **1-tap Private Room Invites** (`📨 Invite Friend` → `https://t.me/funwalabot?start=join_<roomCode>`) that auto-create the room in Redis and drop friends straight into your lobby.
+  - **1-tap Private Room Invites** (`📨 Invite Friend` → `https://t.me/DesiMonopolyGameBot?start=join_<roomCode>`) that auto-create the room in Redis and drop friends straight into your lobby.
 - **In-Chat Telegram Bot (`bot.js`, official Bot API via `grammy`):**
   - Requires only `BOT_TOKEN` from `@BotFather`.
   - Sends looping **H.264 MP4** board animations, **Property Info**, **Kismat**, and **Chanda** cards right inside any group or DM.
@@ -77,7 +77,7 @@ Start locally or with PM2:
 npm start
 
 # Production (PM2)
-pm2 start bot.js --name funwalabot --time
+pm2 start bot.js --name desi-monopoly-bot --time
 pm2 save
 ```
 

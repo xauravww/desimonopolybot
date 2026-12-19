@@ -24,7 +24,8 @@
   }
 
   function inviteDeepLink() {
-    return `https://t.me/funwalabot?start=${encodeURIComponent(`join_${chatId}`)}`;
+    const uname = state.config?.botUsername || "DesiMonopolyGameBot";
+    return `https://t.me/${uname}?start=${encodeURIComponent(`join_${chatId}`)}`;
   }
 
   async function ensureRoomExists() {

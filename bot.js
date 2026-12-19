@@ -78,7 +78,8 @@ function userDisplayName(from) {
 
 function lobbyKeyboard(chatId) {
   const safeCode = String(chatId).replace(/[^a-zA-Z0-9_-]/g, "");
-  const shareUrl = `https://t.me/funwalabot?start=${encodeURIComponent(`join_${safeCode}`)}`;
+  const uname = bot.botInfo?.username || process.env.BOT_USERNAME || "DesiMonopolyGameBot";
+  const shareUrl = `https://t.me/${uname}?start=${encodeURIComponent(`join_${safeCode}`)}`;
   const shareText = encodeURIComponent("Join my Desi Monopoly game! Tap Play to jump into the table.");
   const kb = new InlineKeyboard()
     .text("🙋 Join Game", "mp:join")
@@ -687,5 +688,8 @@ startMiniAppServer(Number(process.env.MINIAPP_PORT) || 3025);
 
 console.log("[DesiMonopoly] Starting official Telegram Bot API polling (grammy)...");
 await bot.start({
-  onStart: (info) => console.log(`[DesiMonopoly] Live as @${info.username}!`),
+  onStart: (info) => {
+    process.env.BOT_USERNAME = info.username;
+    console.log(`[DesiMonopoly] Live as @${info.username}!`);
+  },
 });

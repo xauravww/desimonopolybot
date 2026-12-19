@@ -449,6 +449,7 @@ export function createMiniAppExpress() {
       stationUpgrades: STATION_UPGRADES,
       serviceUpgrades: SERVICE_UPGRADES,
       jailFine: JAIL_FINE,
+      botUsername: process.env.BOT_USERNAME || "DesiMonopolyGameBot",
     });
   });
 
