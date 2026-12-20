@@ -216,6 +216,7 @@
     lastEventKey: null,
     lastQuipTs: 0,
     seenAnnouncements: new Set(),
+    sfxAt: {},
     lastChatCount: 0,
     chatOpen: false,
     pollTimer: null,
@@ -1257,7 +1258,6 @@
         state.seenAnnouncements.delete(first);
       }
       if (prev) {
-        if (next.status === "finished" && prev.status !== "finished") sfx()?.win();
         sfx()?.speak(entry.text, entry.persona || "narrator");
       }
     }
@@ -1311,14 +1311,73 @@
       state.lastChatCount = chatCount;
     }
 
-    const logTop = next.lastLog?.[0] || "";
-    if (sourceAction === "roll" || sourceAction === "ai_step") {
-      if (logTop.includes("THANA!") && logTop.includes("landed")) sfx()?.jail();
-      else if (logTop.includes("paid") && logTop.includes("rent")) sfx()?.rent();
-      else if (logTop.includes("scooped")) sfx()?.win();
-    }
+    playLogSounds(next, prev);
 
     scheduleAiIfNeeded(next);
+  }
+
+  // One sound per kind of event, in order of importance. Any new game log
+  // line can fire these, so a friend's move on a polled phone also plays.
+  const LOG_SOUNDS = [
+    { key: "win", re: /WINS Desi Monopoly|Everyone left the table/i, rank: 10, play: () => sfx()?.win() },
+    { key: "bankrupt", re: /went BANKRUPT|ran out of time/i, rank: 9, play: () => sfx()?.bankrupt() },
+    { key: "jail", re: /landed in THANA|got busted to THANA/i, rank: 9, play: () => sfx()?.jail() },
+    { key: "monopoly", re: /MONOPOLY/i, rank: 8, play: () => sfx()?.monopoly() },
+    { key: "debt", re: /is short by/i, rank: 8, play: () => sfx()?.debt() },
+    { key: "jailOut", re: /walked out of THANA|left THANA|VIP Jugaad Pass and walked out/i, rank: 7, play: () => sfx()?.jailOut() },
+    { key: "bail", re: /paid bail .*after 3 turns/i, rank: 7, play: () => sfx()?.jailOut() },
+    { key: "potWon", re: /scooped the Chai Tapri pot/i, rank: 7, play: () => sfx()?.potWon() },
+    { key: "rent", re: /paid .* rent to/i, rank: 6, play: () => sfx()?.rent() },
+    { key: "buy", re: /bought .* for /i, rank: 6, play: () => sfx()?.buy() },
+    { key: "passGo", re: /passed CHALO|crossed CHALO|landed right on CHALO/i, rank: 6, play: () => sfx()?.passGo() },
+    { key: "tax", re: /→ Chai Tapri pot/i, rank: 5, play: () => sfx()?.tax() },
+    { key: "repair", re: /repair bill/i, rank: 5, play: () => sfx()?.tax() },
+    { key: "autoSell", re: /Auto-sold house on/i, rank: 4, play: () => sfx()?.sell() },
+    { key: "build", re: /upgraded .* to /i, rank: 5, play: () => sfx()?.build() },
+    { key: "jailStuck", re: /still stuck in THANA/i, rank: 4, play: () => sfx()?.jailStuck() },
+    { key: "double", re: /rolled DOUBLE|rolled double|Bonus roll/i, rank: 4, play: () => sfx()?.doubleRoll() },
+    { key: "sell", re: /sold a house on/i, rank: 4, play: () => sfx()?.sell() },
+    { key: "mortgage", re: /paused .* for cash/i, rank: 4, play: () => sfx()?.mortgage() },
+    { key: "unmortgage", re: /restored rent on/i, rank: 4, play: () => sfx()?.unmortgage() },
+    { key: "payOk", re: /settled the debt/i, rank: 3, play: () => sfx()?.payOk() },
+    { key: "join", re: /joined the table|pulled up a chair/i, rank: 2, play: () => sfx()?.join() },
+    { key: "cantPay", re: /can't afford/i, rank: 3, play: () => sfx()?.tax() },
+    { key: "leave", re: /left the lobby|left the match/i, rank: 2, play: () => sfx()?.leave() },
+    { key: "land", re: /landed on .*\(₹/i, rank: 1, play: () => sfx()?.land() },
+  ];
+
+  // The log keeps the newest lines at the front. The old top line is the
+  // anchor: every line above it is new in this update.
+  function freshLogLines(next, prev) {
+    const old = prev?.lastLog;
+    if (!Array.isArray(old) || !old.length) return [];
+    const log = Array.isArray(next.lastLog) ? next.lastLog : [];
+    const anchor = old[0];
+    const idx = anchor ? log.indexOf(anchor) : -1;
+    if (idx === 0) return [];
+    if (idx > 0) return log.slice(0, idx);
+    // The anchor scrolled out of the 8 line window: keep the newest lines only.
+    return log.slice(0, 3);
+  }
+
+  function playLogSounds(next, prev) {
+    const fresh = freshLogLines(next, prev);
+    if (!fresh.length) return;
+    const hits = [];
+    for (const line of fresh) {
+      const rule = LOG_SOUNDS.find((r) => r.re.test(line));
+      if (rule && !hits.includes(rule)) hits.push(rule);
+    }
+    hits.sort((a, b) => b.rank - a.rank);
+    const now = Date.now();
+    let played = 0;
+    for (const rule of hits) {
+      if (played >= 2) break;
+      if (now - (state.sfxAt[rule.key] || 0) < 900) continue;
+      state.sfxAt[rule.key] = now;
+      rule.play();
+      played += 1;
+    }
   }
 
   function scheduleAiIfNeeded(game) {
