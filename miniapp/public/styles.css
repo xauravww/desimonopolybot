@@ -673,6 +673,55 @@ html, body {
 .bank-stat-lbl { font-size: 10.5px; font-weight: 700; color: var(--muted); margin-top: 2px; }
 .bank-note { font-size: 12px; line-height: 1.4; color: var(--muted); background: rgba(15,92,99,0.08); padding: 10px 12px; border-radius: 10px; }
 
+/* Global leaderboard */
+.lb-tabs {
+  display: flex; gap: 6px; padding: 4px;
+  background: rgba(15, 92, 99, 0.08); border-radius: 12px;
+}
+.lb-tab {
+  flex: 1; border: 0; border-radius: 9px; padding: 9px 8px;
+  background: transparent; color: var(--muted);
+  font-family: var(--font-sans); font-size: 12px; font-weight: 800;
+  cursor: pointer;
+}
+.lb-tab.active {
+  background: var(--bg-deep); color: var(--gold-light);
+  box-shadow: 0 4px 10px rgba(0,0,0,0.22);
+}
+.lb-list {
+  display: flex; flex-direction: column; gap: 6px;
+  max-height: 52vh; overflow-y: auto; padding-right: 2px;
+}
+.lb-row {
+  display: flex; align-items: center; gap: 9px;
+  padding: 8px 10px; border-radius: 11px; background: #fff;
+  border: 1px solid rgba(27, 40, 50, 0.12);
+}
+.lb-row.lb-me { border-color: var(--gold); background: #fff8e7; }
+.lb-row.lb-bot { background: #f2f7f8; }
+.lb-rank {
+  flex: 0 0 30px; text-align: center;
+  font-size: 14px; font-weight: 800; color: var(--bg-deep);
+}
+.lb-main { flex: 1; min-width: 0; }
+.lb-name {
+  display: flex; align-items: center; gap: 5px;
+  font-size: 13px; font-weight: 800; color: var(--ink);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.lb-ai, .lb-you {
+  flex: 0 0 auto; font-size: 8px; font-weight: 900; letter-spacing: 0.5px;
+  padding: 2px 5px; border-radius: 999px;
+}
+.lb-ai { background: #0f5c63; color: #d7fbf6; }
+.lb-you { background: var(--saffron); color: #fff; }
+.lb-meta { font-size: 10px; font-weight: 600; color: var(--muted); margin-top: 1px; }
+.lb-wins {
+  flex: 0 0 auto; text-align: right;
+  font-size: 17px; font-weight: 800; color: var(--bg-deep); line-height: 1;
+}
+.lb-wins span { display: block; font-size: 8.5px; color: var(--muted); margin-top: 2px; letter-spacing: 0.3px; }
+
 /* Build sheet section headings */
 .sheet-section-lbl { font-size: 11px; font-weight: 800; letter-spacing: 0.5px; text-transform: uppercase; color: var(--muted); margin-top: 4px; }
 

@@ -50,6 +50,7 @@ import {
   MAX_SPECIAL_UPGRADE,
 } from "../controllers/Functions/monopoly/engine.js";
 import { logEvent, readTail, logStats, hrNow, msSince } from "../controllers/utils/event-log.js";
+import { topPlayers } from "../controllers/utils/leaderboard.js";
 import {
   shouldAiPayJail,
   decideAiBuy,
@@ -526,6 +527,25 @@ export function createMiniAppExpress() {
       saved += 1;
     }
     res.json({ ok: true, saved });
+  });
+
+  // Global Top 50. period=week counts only this ISO week; period=all is
+  // all-time. AI bots share one row per bot name and carry an AI badge.
+  const lbCache = new Map();
+  app.get("/api/leaderboard", async (req, res) => {
+    try {
+      const period = String(req.query.period || "all") === "week" ? "week" : "all";
+      const cached = lbCache.get(period);
+      if (cached && Date.now() - cached.at < 20000) {
+        return res.json({ ok: true, ...cached.data });
+      }
+      const data = await topPlayers(period, 50);
+      lbCache.set(period, { at: Date.now(), data });
+      return res.json({ ok: true, ...data });
+    } catch (err) {
+      logEvent("leaderboard_error", { where: "api", error: String(err?.message || err) });
+      return res.status(500).json({ ok: false, error: "Leaderboard is busy. Try again." });
+    }
   });
 
   app.get("/api/state", async (req, res) => {

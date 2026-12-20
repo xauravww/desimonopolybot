@@ -21,6 +21,7 @@ import {
   formatRupees,
 } from "./board-data.js";
 import { logEvent, hrNow, msSince } from "../../utils/event-log.js";
+import { recordGameResult } from "../../utils/leaderboard.js";
 
 export const MAX_BUILD_LEVEL = 8; // Color places: 1-4 = Houses, 5-8 = 1-4 Hotels
 export const MAX_SPECIAL_UPGRADE = 4; // Stations & Services: 1-4 upgrades
@@ -97,6 +98,24 @@ export async function loadGame(chatId) {
 export async function saveGame(game) {
   const k = keyFor(game.chatId);
   game.updatedAt = Date.now();
+  // A finished match goes to the global leaderboard once. The flag is saved
+  // with the game, so a poll or a repeat save never counts the same win again.
+  if (game.status === "finished" && !game.resultRecorded) {
+    game.resultRecorded = true;
+    try {
+      await recordGameResult({
+        players: game.players.map((p) => ({
+          id: p.id,
+          name: p.name,
+          isAi: Boolean(p.isAi),
+          netWorth: getNetWorth(game, p),
+          winner: Boolean(game.winnerId) && String(p.id) === String(game.winnerId),
+        })),
+      });
+    } catch (err) {
+      logEvent("leaderboard_error", { chatId: game.chatId, error: String(err?.message || err) });
+    }
+  }
   const raw = JSON.stringify(game);
   const start = hrNow();
   const r = await getRedis();

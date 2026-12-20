@@ -115,6 +115,7 @@ controllers/
     ai-player.js                    # OpenAI-compatible AI decisions & chat replies
     renderer.js                     # @napi-rs/canvas + ffmpeg MP4/PNG renderer
   utils/redis.js                    # Shared Redis client
+  utils/leaderboard.js              # Global Top 50 (all-time and this week)
 miniapp/
   server.js                         # Express API, Telegram initData auth, TTS failover
   public/
@@ -153,6 +154,19 @@ Live view over HTTP: `GET /api/log?chat=ROOM&type=money&limit=200`. It only
 answers on the server itself (`127.0.0.1`). Set `LOG_KEY` in `.env` and add
 `&key=...` to open it from another machine. Phones post their own lines to
 `POST /api/clientlog`. Set `LOG_DIR` to move the files.
+
+---
+
+## 🏆 Global Leaderboard
+
+Every finished match writes its players to a global Redis leaderboard. The
+rank is wins first, then best net worth. Open **🏆 Top 50** in the lobby or
+**⋯ → Global Top 50** at any table. Switch between **This Week** (Monday to
+Sunday) and **All Time**. Each row shows the player name, wins, games and
+best net worth. AI bots share one row per bot name and carry an **AI** badge.
+
+API: `GET /api/leaderboard?period=week` or `?period=all`. It returns the top
+50 with `rank`, `name`, `isAi`, `wins`, `games` and `bestNetWorth`.
 
 ---
 

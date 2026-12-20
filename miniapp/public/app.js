@@ -632,6 +632,7 @@
     controls.appendChild(makeBtn("📨 Invite Friend", "btn-primary", () => { sfx()?.click(); shareInvite(); }));
     controls.appendChild(makeBtn("🤖 + AI Bot", "btn-ghost", () => { sfx()?.click(); apiAction("addai"); }, players.length >= 6));
     controls.appendChild(makeBtn("📋 Copy Link", "btn-ghost", () => { sfx()?.click(); copyInvite(); }));
+    controls.appendChild(makeBtn("🏆 Top 50", "btn-ghost", () => { sfx()?.click(); openLeaderboardSheet(); }));
     controls.appendChild(makeBtn("🚀 Start Game", "btn-emerald", () => { sfx()?.win(); apiAction("start"); }, players.length < 2));
   }
 
@@ -1227,6 +1228,77 @@
     $("sheetModal").classList.remove("hidden");
   }
 
+  function openLeaderboardSheet(period = "week") {
+    const wrap = document.createElement("div");
+    wrap.innerHTML = `<div class="deed-header" style="background:#0c3b40"><small>Global Table</small><h3>🏆 Top 50</h3></div>`;
+    const body = document.createElement("div");
+    body.className = "deed-body";
+
+    const tabs = document.createElement("div");
+    tabs.className = "lb-tabs";
+    const list = document.createElement("div");
+    list.className = "lb-list";
+
+    const setTab = (next) => {
+      period = next;
+      [...tabs.children].forEach((b) => b.classList.toggle("active", b.dataset.period === period));
+      loadLeaderboard(period, list);
+    };
+    [
+      { key: "week", label: "This Week" },
+      { key: "all", label: "All Time" },
+    ].forEach((t) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "lb-tab";
+      btn.dataset.period = t.key;
+      btn.textContent = t.label;
+      btn.addEventListener("click", () => { sfx()?.click(); setTab(t.key); });
+      tabs.appendChild(btn);
+    });
+
+    body.appendChild(tabs);
+    body.appendChild(list);
+    wrap.appendChild(body);
+    $("sheetContent").innerHTML = "";
+    $("sheetContent").appendChild(wrap);
+    $("sheetModal").classList.remove("hidden");
+    setTab(period);
+  }
+
+  function escHtml(raw) {
+    return String(raw ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  async function loadLeaderboard(period, listEl) {
+    listEl.innerHTML = `<div class="bank-note" style="text-align:center">Loading top players…</div>`;
+    let data;
+    try {
+      data = await apiGet(`/api/leaderboard?period=${encodeURIComponent(period)}`);
+    } catch {
+      data = null;
+    }
+    if (!listEl.isConnected) return;
+    const entries = data?.ok ? (data.entries || []) : [];
+    if (!entries.length) {
+      listEl.innerHTML = `<div class="bank-note" style="text-align:center">No finished games yet. Play a full game to enter the Top 50!</div>`;
+      return;
+    }
+    const myKey = `user:${state.user?.id || ""}`;
+    listEl.innerHTML = entries.map((r) => {
+      const medal = r.rank === 1 ? "🥇" : r.rank === 2 ? "🥈" : r.rank === 3 ? "🥉" : String(r.rank);
+      const isMe = r.id === myKey;
+      return `<div class="lb-row${isMe ? " lb-me" : ""}${r.isAi ? " lb-bot" : ""}">
+        <div class="lb-rank">${medal}</div>
+        <div class="lb-main">
+          <div class="lb-name">${escHtml(r.name)}${r.isAi ? `<span class="lb-ai">AI</span>` : ""}${isMe ? `<span class="lb-you">YOU</span>` : ""}</div>
+          <div class="lb-meta">${r.games} ${r.games === 1 ? "game" : "games"} • best ${formatRupees(r.bestNetWorth)}</div>
+        </div>
+        <div class="lb-wins">${r.wins}<span>${r.wins === 1 ? "win" : "wins"}</span></div>
+      </div>`;
+    }).join("");
+  }
+
   function openMenuSheet() {
     const wrap = document.createElement("div");
     wrap.innerHTML = `<div class="deed-header" style="background:#0c3b40"><small>Table Menu</small><h3>Desi Monopoly</h3></div>`;
@@ -1242,6 +1314,7 @@
       if (!sfx()?.voiceMuted) sfx()?.speak("Voices enabled. Let's play Desi Monopoly!", "narrator");
       $("sheetModal").classList.add("hidden");
     }));
+    body.appendChild(makeBtn("🏆 Global Top 50", "btn-ghost btn-block", () => { $("sheetModal").classList.add("hidden"); openLeaderboardSheet(); }));
     body.appendChild(makeBtn("✏️ Change My Name", "btn-ghost btn-block", () => { $("sheetModal").classList.add("hidden"); openNameModal(); }));
     if (state.game?.exists && state.game.status !== "finished" && state.game.players.some((p) => p.id === state.user?.id)) {
       body.appendChild(leaveButton("btn-ghost btn-block"));
