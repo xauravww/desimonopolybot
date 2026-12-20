@@ -1245,6 +1245,12 @@
 
     renderGame(next);
 
+    // A new move starts now. Cut the line that is still talking from the old
+    // move, so the next move never waits behind an old sound.
+    if (prev && prev.updatedAt !== next.updatedAt && freshLogLines(next, prev).length) {
+      sfx()?.stopSpeech();
+    }
+
     // Trigger shared server-broadcast announcements & AI quips IMMEDIATELY (before async hop animation!)
     // so background-polled guest moves ALWAYS play cleanly on host's PC and never get dropped!
     const anns = Array.isArray(next.recentAnnouncements) && next.recentAnnouncements.length
@@ -1379,15 +1385,25 @@
     }
   }
 
+  // Run the next AI turn as soon as the table is free. If a token is still
+  // hopping or a request is in flight, retry fast instead of waiting for the
+  // next poll, so there is no long gap between AI moves.
   function scheduleAiIfNeeded(game) {
     clearTimeout(state.aiTimer);
     if (!game?.exists || game.status !== "playing") return;
     const cur = game.players.find((p) => p.id === game.currentPlayerId);
-    if (cur?.isAi && !cur.bankrupt) {
-      state.aiTimer = setTimeout(() => {
-        if (!state.busy && !state.animating) apiAction("ai_step");
-      }, 1450);
-    }
+    if (!cur?.isAi || cur.bankrupt) return;
+    const step = () => {
+      const live = state.game;
+      if (!live?.exists || live.status !== "playing") return;
+      if (state.busy || state.animating) {
+        state.aiTimer = setTimeout(step, 220);
+        return;
+      }
+      const now = live.players.find((p) => p.id === live.currentPlayerId);
+      if (now?.isAi && !now.bankrupt) apiAction("ai_step");
+    };
+    state.aiTimer = setTimeout(step, 650);
   }
 
   async function refreshState() {
