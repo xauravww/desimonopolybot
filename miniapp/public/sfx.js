@@ -299,10 +299,11 @@ class SoundEngine {
     this.noiseBurst(0.05, 0.06, 0.24, 2600);
   }
 
-  // Still locked in THANA: a dull wooden thud.
+  // Still locked in THANA: the table laughs, then a dull wooden thud.
   jailStuck() {
-    this.tone(220, 0.15, "square", 0.07, 0, 150);
-    this.tone(160, 0.26, "square", 0.06, 0.15, 110);
+    this.clip("laugh", 0.42);
+    this.tone(220, 0.15, "square", 0.07, 0.05, 150);
+    this.tone(160, 0.26, "square", 0.06, 0.2, 110);
   }
 
   doubleRoll() {
