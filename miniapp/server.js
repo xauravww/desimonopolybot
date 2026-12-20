@@ -49,6 +49,7 @@ import {
   MAX_BUILD_LEVEL,
   MAX_SPECIAL_UPGRADE,
 } from "../controllers/Functions/monopoly/engine.js";
+import { logEvent, readTail, logStats, hrNow, msSince } from "../controllers/utils/event-log.js";
 import {
   shouldAiPayJail,
   decideAiBuy,
@@ -400,6 +401,7 @@ function serializeState(game, userId) {
 }
 
 async function runSingleAiStep(chatKey) {
+  const started = hrNow();
   const game = await loadGame(chatKey);
   if (!game || game.status !== "playing") return null;
   const ai = getCurrentPlayer(game);
@@ -438,6 +440,15 @@ async function runSingleAiStep(chatKey) {
   const ann = buildAnnouncement(game, "ai_step", ai.name, null, prevWasFinished);
   if (ann) setAnnouncement(game, ann, "narrator");
   await saveGame(game);
+  logEvent("ai_step", {
+    chatId: chatKey,
+    playerId: ai.id,
+    player: ai.name,
+    ms: msSince(started),
+    dice: game.lastDice || null,
+    turnedOver: getCurrentPlayer(game)?.id !== ai.id,
+    logTop: game.lastLog[0] || "",
+  });
   return game;
 }
 
@@ -479,6 +490,44 @@ export function createMiniAppExpress() {
     });
   });
 
+  // Event log viewer. It is open on the server itself, or with LOG_KEY.
+  function logKeyOk(req) {
+    const key = process.env.LOG_KEY;
+    if (key) return String(req.query.key || req.headers["x-log-key"] || "") === key;
+    const ip = String(req.ip || req.socket?.remoteAddress || "");
+    return ip === "127.0.0.1" || ip === "::1" || ip === "::ffff:127.0.0.1" || ip === "::ffff:7f00:1";
+  }
+
+  app.get("/api/log", (req, res) => {
+    if (!logKeyOk(req)) {
+      return res.status(403).json({ ok: false, error: "Log is locked. Set LOG_KEY and pass ?key=." });
+    }
+    res.json({
+      ok: true,
+      stats: logStats(),
+      events: readTail({
+        chatId: String(req.query.chat || ""),
+        type: String(req.query.type || ""),
+        limit: Number(req.query.limit) || 200,
+      }),
+    });
+  });
+
+  // Client-side events (sound plays, drops, animation time) from a phone.
+  app.post("/api/clientlog", (req, res) => {
+    const chatKey = resolveChatId(req);
+    const user = resolveUser(req);
+    const events = Array.isArray(req.body?.events) ? req.body.events.slice(0, 80) : [];
+    let saved = 0;
+    for (const e of events) {
+      if (!e || typeof e !== "object") continue;
+      const { type, ...rest } = e;
+      logEvent(`client:${String(type || "event").slice(0, 24)}`, { chatId: chatKey, userId: user.id, ...rest });
+      saved += 1;
+    }
+    res.json({ ok: true, saved });
+  });
+
   app.get("/api/state", async (req, res) => {
     const chatKey = resolveChatId(req);
     const user = resolveUser(req);
@@ -493,11 +542,18 @@ export function createMiniAppExpress() {
     const user = resolveUser(req);
     const action = String(req.body?.action || "");
     const tileIndex = req.body?.tileIndex;
+    const started = hrNow();
+    const base = { chatId: chatKey, action, userId: user.id, userName: user.name, tile: tileIndex ?? null };
 
     if (activeLocks.has(chatKey)) {
+      logEvent("conflict", { ...base, ms: msSince(started), why: "lock", note: "another action was still running" });
       return res.status(409).json({ ok: false, error: "Move in progress, try again." });
     }
     activeLocks.add(chatKey);
+    // One line for every action: what, who, how long, and how it ended.
+    res.on("finish", () => {
+      logEvent("action", { ...base, status: res.statusCode, ms: msSince(started) });
+    });
 
     try {
       let game = await loadGame(chatKey);
@@ -650,6 +706,7 @@ export function createMiniAppExpress() {
       return res.json({ ok: true, result, state: serializeState(game, user.id) });
     } catch (err) {
       console.error("[MiniApp] Action error:", err);
+      logEvent("error", { chatId: chatKey, action, userId: user.id, ms: msSince(started), error: String(err?.message || err) });
       return res.status(500).json({ ok: false, error: "Server error." });
     } finally {
       activeLocks.delete(chatKey);

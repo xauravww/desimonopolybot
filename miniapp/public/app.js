@@ -321,6 +321,32 @@
     }
   }
 
+  // Client log: what this phone did and when. It goes to the server in
+  // small batches, so we can compare phone time with server time and see a
+  // slow move or a sound that got dropped.
+  const clientLogQueue = [];
+  let clientLogLastFlush = 0;
+  function clientLog(type, data = {}) {
+    clientLogQueue.push({ type, at: Date.now(), ...data });
+    if (clientLogQueue.length > 80) clientLogQueue.shift();
+    if (clientLogQueue.length >= 12) flushClientLog();
+  }
+  function flushClientLog() {
+    if (!clientLogQueue.length) return;
+    if (Date.now() - clientLogLastFlush < 1500) return;
+    clientLogLastFlush = Date.now();
+    const events = clientLogQueue.splice(0, clientLogQueue.length);
+    try {
+      fetch(`/api/clientlog?chat=${encodeURIComponent(chatId)}`, {
+        method: "POST",
+        headers: apiHeaders(),
+        body: JSON.stringify({ events }),
+        keepalive: true,
+      }).catch(() => {});
+    } catch {}
+  }
+  setInterval(flushClientLog, 5000);
+
   // Exact 11x11 CSS Grid placement for each square 0..39
   function gridCoord(idx) {
     if (idx === 0) return { col: 11, row: 11, side: "corner" };
@@ -831,7 +857,7 @@
     $("eventText").textContent = card.text;
     $("eventModal").classList.remove("hidden");
     // The card sound waits its turn, so it never talks over a move sound.
-    queueSfx(() => (isK ? sfx()?.kismat() : sfx()?.chanda()), 900);
+    queueSfx(() => (isK ? sfx()?.kismat() : sfx()?.chanda()), 900, isK ? "kismat" : "chanda");
   }
 
   function renderDebt(game) {
@@ -1235,6 +1261,7 @@
   }
 
   async function applyState(next, sourceAction = "") {
+    const applyStart = Date.now();
     const prev = state.game;
     state.game = next;
 
@@ -1280,13 +1307,16 @@
     const moveKey = next.lastMove ? `${next.updatedAt}_${next.lastMove.playerId}_${next.lastMove.toPos}` : "";
     const isNewUpdate = Boolean(prev && prev.updatedAt !== next.updatedAt);
     const shouldAnim = Boolean(moveKey && isNewUpdate && (sourceAction === "roll" || sourceAction === "ai_step" || (sourceAction === "" && next.lastMove.toPos !== prev?.lastMove?.toPos)));
+    let hopMs = 0;
     if (shouldAnim && next.lastMove) {
       if (sourceAction !== "roll") sfx()?.diceRoll();
       if (next.lastDice?.length === 2) {
         setDie($("die1"), next.lastDice[0], true);
         setDie($("die2"), next.lastDice[1], true);
       }
+      const hopStart = Date.now();
       await animateHop(next, next.lastMove);
+      hopMs = Date.now() - hopStart;
     } else {
       syncTokens(next);
     }
@@ -1318,6 +1348,14 @@
     } else if (!prev) {
       state.lastChatCount = chatCount;
     }
+
+    clientLog("state", {
+      action: sourceAction || "poll",
+      updatedAt: next.updatedAt,
+      totalMs: Date.now() - applyStart,
+      hopMs,
+      fresh: freshLogLines(next, prev).length,
+    });
 
     scheduleAiIfNeeded(next);
   }
@@ -1370,19 +1408,24 @@
   // before it ends, so two sounds never play on top of each other.
   let sfxFreeAt = 0;
   const SFX_MAX_WAIT = 2200;
-  function queueSfx(play, dur = 650) {
+  function queueSfx(play, dur = 650, name = "") {
     const now = Date.now();
     const startAt = Math.max(now, sfxFreeAt);
-    if (startAt - now > SFX_MAX_WAIT) return; // too far behind: drop it
+    if (startAt - now > SFX_MAX_WAIT) {
+      clientLog("sound_dropped", { name, behindMs: startAt - now });
+      return; // too far behind: drop it
+    }
     sfxFreeAt = startAt + dur;
     const wait = startAt - now;
-    if (wait < 30) {
+    const fire = () => {
       try { play(); } catch {}
+      clientLog("sound", { name, dur, waitMs: wait });
+    };
+    if (wait < 30) {
+      fire();
       return;
     }
-    setTimeout(() => {
-      try { play(); } catch {}
-    }, wait);
+    setTimeout(fire, wait);
   }
 
   function playLogSounds(next, prev) {
@@ -1400,7 +1443,7 @@
       if (played >= 2) break;
       if (now - (state.sfxAt[rule.key] || 0) < 900) continue;
       state.sfxAt[rule.key] = now;
-      queueSfx(rule.play, rule.dur || 650);
+      queueSfx(rule.play, rule.dur || 650, rule.key);
       played += 1;
     }
   }

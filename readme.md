@@ -123,7 +123,36 @@ miniapp/
     sfx.js                          # Web Audio SFX + MP3 TTS queue engine
     app.js                          # Live 11x11 board, chat, AI Banker, room invites
 docs/screenshots/                   # README showcase renders & animated GIF
+logs/                               # Event log, one JSON line per event (not in git)
+scripts/log-tail.js                 # Read and filter the event log
 ```
+
+---
+
+## 🕵️ Event Log
+
+Every action, dice roll, move, card, turn change and rupee in or out is
+written to `logs/events-YYYY-MM-DD.jsonl`. Each line has `ts` (ms), `time`
+(ISO), `seq` and `type`. This lets you see how slow a move was and which two
+events fought each other.
+
+Types: `action` (who asked what, status, ms), `ai_step` (bot turn, ms),
+`dice`, `move`, `turn`, `money`, `log` (game log line), `save` (Redis write,
+ms), `conflict` (two actions on one room at the same time), `error`, and
+`client:*` from the phone (`sound`, `sound_dropped`, `state`).
+
+```bash
+npm run logs                        # last 100 lines of today
+npm run logs -- --type money        # only money in / money out
+npm run logs -- --type action --ms  # with the gap since the line before
+npm run logs -- --chat ROOM --limit 300
+npm run logs -- --day 2026-12-20
+```
+
+Live view over HTTP: `GET /api/log?chat=ROOM&type=money&limit=200`. It only
+answers on the server itself (`127.0.0.1`). Set `LOG_KEY` in `.env` and add
+`&key=...` to open it from another machine. Phones post their own lines to
+`POST /api/clientlog`. Set `LOG_DIR` to move the files.
 
 ---
 

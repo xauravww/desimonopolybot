@@ -6,7 +6,8 @@
   "main": "bot.js",
   "scripts": {
     "start": "node bot.js",
-    "bot": "node bot.js"
+    "bot": "node bot.js",
+    "logs": "node scripts/log-tail.js"
   },
   "engines": {
     "node": ">=18.0.0"

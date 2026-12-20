@@ -20,6 +20,7 @@ import {
   MAX_HOUSES,
   formatRupees,
 } from "./board-data.js";
+import { logEvent, hrNow, msSince } from "../../utils/event-log.js";
 
 export const MAX_BUILD_LEVEL = 8; // Color places: 1-4 = Houses, 5-8 = 1-4 Hotels
 export const MAX_SPECIAL_UPGRADE = 4; // Stations & Services: 1-4 upgrades
@@ -97,16 +98,19 @@ export async function saveGame(game) {
   const k = keyFor(game.chatId);
   game.updatedAt = Date.now();
   const raw = JSON.stringify(game);
+  const start = hrNow();
   const r = await getRedis();
   if (r) {
     try {
       await r.set(k, raw, { EX: GAME_TTL_SECONDS });
+      logEvent("save", { chatId: game.chatId, store: "redis", ms: msSince(start), bytes: raw.length });
       return game;
     } catch {
       // fall through
     }
   }
   memoryStore.set(k, raw);
+  logEvent("save", { chatId: game.chatId, store: "memory", ms: msSince(start), bytes: raw.length });
   return game;
 }
 
@@ -187,6 +191,23 @@ export function activePlayers(game) {
 export function addLog(game, msg) {
   game.lastLog.unshift(msg);
   if (game.lastLog.length > 8) game.lastLog.length = 8;
+  // Same line also goes to the event log, so every event has a timestamp.
+  logEvent("log", { chatId: game.chatId, turn: game.turnNumber, msg: String(msg).slice(0, 200) });
+}
+
+// One place to record every rupee that moves, with the reason and the
+// cash left after the move.
+function noteMoney(game, player, delta, reason, extra = {}) {
+  logEvent("money", {
+    chatId: game.chatId,
+    reason,
+    playerId: player?.id || null,
+    player: player?.name || null,
+    delta: Math.round(Number(delta) || 0),
+    cash: player ? Math.round(player.cash) : null,
+    pot: Math.round(game.pot || 0),
+    ...extra,
+  });
 }
 
 function whoseTurn(name) {
@@ -444,6 +465,7 @@ function sendToJail(game, player) {
   game.pendingBuy = null;
   game.lastHighlight = JAIL_INDEX;
   game.lastMove = { playerId: player.id, fromPos, toPos: JAIL_INDEX, teleport: true };
+  logEvent("move", { chatId: game.chatId, turn: game.turnNumber, playerId: player.id, player: player.name, from: fromPos, to: JAIL_INDEX, kind: "jail" });
   addLog(game, `🚓 ${player.name} landed in THANA!`);
 }
 
@@ -462,15 +484,20 @@ function checkWinner(game) {
 
 export const DEBT_GRACE_MS = 60000; // how long a player may pick what to sell
 
-function chargePlayer(game, payer, amount, receiver = null, toPot = false) {
+function chargePlayer(game, payer, amount, receiver = null, toPot = false, reason = "charge") {
   // Absolute guard: a player can never pay rent to themselves
-  if (receiver && String(receiver.id) === String(payer.id)) return;
+  if (receiver && String(receiver.id) === String(payer.id)) {
+    logEvent("money_skip", { chatId: game.chatId, reason, player: payer.name, amount });
+    return;
+  }
   payer.cash -= amount;
   if (receiver) {
     receiver.cash += amount;
   } else if (toPot) {
     game.pot += amount;
   }
+  noteMoney(game, payer, -amount, reason, { to: receiver ? receiver.name : toPot ? "pot" : "bank" });
+  if (receiver) noteMoney(game, receiver, amount, `${reason}:in`, { from: payer.name });
   if (payer.cash < 0) handleShortfall(game, payer, receiver, toPot);
 }
 
@@ -522,6 +549,7 @@ function settleBankruptcy(game, payer, receiver) {
     // receiver only keeps what payer actually had
     receiver.cash = Math.max(0, receiver.cash + payer.cash);
   }
+  noteMoney(game, payer, -leftover, "bankrupt:settle");
   payer.cash = 0;
   if (game.pendingDebt && String(game.pendingDebt.playerId) === String(payer.id)) game.pendingDebt = null;
   addLog(game, `💸 ${payer.name} went BANKRUPT${receiver ? ` to ${receiver.name}` : ""}! (${formatRupees(leftover)} settled)`);
@@ -598,6 +626,7 @@ function autoRescueCash(game, player) {
       const target = sellable[0];
       game.properties[target.index].houses -= 1;
       player.cash += target.refund;
+      noteMoney(game, player, target.refund, "auto:sellHouse", { tile: target.name });
       addLog(game, `🔨 Auto-sold house on ${target.name} (+${formatRupees(target.refund)})`);
       continue;
     }
@@ -607,6 +636,7 @@ function autoRescueCash(game, player) {
       const val = target.tile.mortgage || Math.floor(target.tile.price / 2);
       game.properties[target.index].mortgaged = true;
       player.cash += val;
+      noteMoney(game, player, val, "auto:mortgage", { tile: target.name });
       addLog(game, `💸 Auto-paused ${target.name} for cash loan (+${formatRupees(val)})`);
       continue;
     }
@@ -632,9 +662,11 @@ function movePlayerTo(game, player, target, collectGo = true) {
   player.pos = target;
   game.lastHighlight = target;
   game.lastMove = { playerId: player.id, fromPos, toPos: target, teleport: false };
+  logEvent("move", { chatId: game.chatId, turn: game.turnNumber, playerId: player.id, player: player.name, from: fromPos, to: target, kind: "card" });
   if (passedGo) {
     player.cash += GO_SALARY;
     game.lastPassedGo = true;
+    noteMoney(game, player, GO_SALARY, "go:passed");
     addLog(game, `🟢 ${player.name} passed CHALO (+${formatRupees(GO_SALARY)})!`);
   }
 }
@@ -665,6 +697,7 @@ function resolveLanding(game, player, diceSum, allowRecursive = true) {
       player.cash += won;
       game.pot = 0;
       game.lastJackpotEvent = won;
+      noteMoney(game, player, won, "pot:won");
       addLog(game, `☕ ${player.name} scooped the Chai Tapri pot: ${formatRupees(won)}!!`);
     } else {
       addLog(game, `☕ ${player.name} is chilling at Chai Tapri.`);
@@ -675,7 +708,7 @@ function resolveLanding(game, player, diceSum, allowRecursive = true) {
   if (tile.type === "tax") {
     game.lastTaxEvent = { amount: tile.amount, tileName: tile.name };
     addLog(game, `🧾 ${player.name} paid ${tile.name}: ${formatRupees(tile.amount)} → Chai Tapri pot.`);
-    chargePlayer(game, player, tile.amount, null, true);
+    chargePlayer(game, player, tile.amount, null, true, "tax");
     return;
   }
 
@@ -717,7 +750,7 @@ function resolveLanding(game, player, diceSum, allowRecursive = true) {
       tileName: tile.name,
     };
     addLog(game, `💸 ${player.name} paid ${formatRupees(rent)} rent to ${owner.name} (${tile.name})!`);
-    chargePlayer(game, player, rent, owner, false);
+    chargePlayer(game, player, rent, owner, false, "rent");
   }
 }
 
@@ -725,9 +758,10 @@ function applyCard(game, player, card, diceSum) {
   switch (card.action) {
     case "cash":
       player.cash += card.amount;
+      noteMoney(game, player, card.amount, "card:cash");
       break;
     case "pot":
-      chargePlayer(game, player, card.amount, null, true);
+      chargePlayer(game, player, card.amount, null, true, "card:pot");
       break;
     case "jail":
       sendToJail(game, player);
@@ -744,6 +778,7 @@ function applyCard(game, player, card, diceSum) {
       const next = (player.pos - card.steps + 40) % 40;
       player.pos = next;
       game.lastMove = { playerId: player.id, fromPos, toPos: next, teleport: true };
+      logEvent("move", { chatId: game.chatId, turn: game.turnNumber, playerId: player.id, player: player.name, from: fromPos, to: next, kind: "cardBack" });
       resolveLanding(game, player, diceSum, false);
       break;
     }
@@ -755,21 +790,21 @@ function applyCard(game, player, card, diceSum) {
       }
       if (total > 0) {
         addLog(game, `🔧 ${player.name} paid ${formatRupees(total)} repair bill.`);
-        chargePlayer(game, player, total, null, true);
+        chargePlayer(game, player, total, null, true, "repairs");
       }
       break;
     }
     case "payAll": {
       const others = activePlayers(game).filter((p) => p.id !== player.id);
       for (const o of others) {
-        if (!player.bankrupt) chargePlayer(game, player, card.amount, o, false);
+        if (!player.bankrupt) chargePlayer(game, player, card.amount, o, false, "card:payAll");
       }
       break;
     }
     case "collectAll": {
       const others = activePlayers(game).filter((p) => p.id !== player.id);
       for (const o of others) {
-        chargePlayer(game, o, card.amount, player, false);
+        chargePlayer(game, o, card.amount, player, false, "card:collectAll");
       }
       break;
     }
@@ -811,7 +846,7 @@ export function rollDice(game, playerId) {
         player.inJail = false;
         player.jailTurns = 0;
         addLog(game, `🚓 ${player.name} paid bail ${formatRupees(JAIL_FINE)} after 3 turns & moved ${sum}!`);
-        chargePlayer(game, player, JAIL_FINE, null, true);
+        chargePlayer(game, player, JAIL_FINE, null, true, "jail:autoBail");
         if (!player.bankrupt) moveAndLand(game, player, sum);
       } else {
         addLog(game, `🔒 ${player.name} rolled ${d1}+${d2} — still stuck in THANA (${player.jailTurns}/3).`);
@@ -833,6 +868,7 @@ export function rollDice(game, playerId) {
     game.doublesCount = 0;
     game.canRollAgain = false;
     addLog(game, `🎲 ${player.name} rolled ${d1}+${d2} (${sum}).`);
+    logEvent("dice", { chatId: game.chatId, turn: game.turnNumber, playerId: player.id, player: player.name, dice: [d1, d2], sum, isDouble: false });
   }
 
   moveAndLand(game, player, sum);
@@ -845,10 +881,12 @@ function moveAndLand(game, player, sum) {
   if (next < player.pos) {
     player.cash += GO_SALARY;
     game.lastPassedGo = true;
+    noteMoney(game, player, GO_SALARY, "go:crossed");
     addLog(game, `🟢 ${player.name} crossed CHALO (+${formatRupees(GO_SALARY)})!`);
   }
   player.pos = next;
   game.lastMove = { playerId: player.id, fromPos, toPos: next, teleport: false };
+  logEvent("move", { chatId: game.chatId, turn: game.turnNumber, playerId: player.id, player: player.name, from: player.pos, to: next, steps: sum, kind: "dice" });
   resolveLanding(game, player, sum, true);
 }
 
@@ -861,7 +899,7 @@ export function payJailFine(game, playerId) {
   if (player.cash < JAIL_FINE) return { ok: false, error: `Need ${formatRupees(JAIL_FINE)}.` };
   player.inJail = false;
   player.jailTurns = 0;
-  chargePlayer(game, player, JAIL_FINE, null, true);
+  chargePlayer(game, player, JAIL_FINE, null, true, "jail:bail");
   addLog(game, `💸 ${player.name} bribed—uh, paid ${formatRupees(JAIL_FINE)} bail and left THANA!`);
   return { ok: true };
 }
@@ -889,6 +927,7 @@ export function buyProperty(game, playerId) {
   if (game.properties[tile.index]) return { ok: false, error: "Already owned." };
   if (player.cash < tile.price) return { ok: false, error: `Need ${formatRupees(tile.price)}.` };
   player.cash -= tile.price;
+  noteMoney(game, player, -tile.price, "buy", { tile: tile.name });
   game.properties[tile.index] = { ownerId: player.id, houses: 0, mortgaged: false };
   game.pendingBuy = null;
   addLog(game, `🏷️ ${player.name} bought ${tile.name} for ${formatRupees(tile.price)}!`);
@@ -919,6 +958,7 @@ export function buildHouse(game, playerId, tileIndex) {
   const match = buildable.find((b) => b.index === Number(tileIndex));
   if (!match) return { ok: false, error: "Land on your own place after rolling (with enough cash & rent active) to build or upgrade." };
   player.cash -= match.cost;
+  noteMoney(game, player, -match.cost, "build", { tile: match.name });
   game.properties[match.index].houses = (game.properties[match.index].houses || 0) + 1;
   const lvl = game.properties[match.index].houses;
   const tile = BOARD[match.index];
@@ -940,6 +980,7 @@ export function sellHouse(game, playerId, tileIndex) {
   if (!match) return { ok: false, error: "No sellable house on that square." };
   game.properties[match.index].houses -= 1;
   player.cash += match.refund;
+  noteMoney(game, player, match.refund, "sellHouse", { tile: match.name });
   addLog(game, `🔨 ${player.name} sold a house on ${match.name} (+${formatRupees(match.refund)}).`);
   clearDebtIfPaid(game);
   return { ok: true };
@@ -955,6 +996,7 @@ export function mortgageProperty(game, playerId, tileIndex) {
   const val = tile.mortgage || Math.floor(tile.price / 2);
   st.mortgaged = true;
   player.cash += val;
+  noteMoney(game, player, val, "mortgage", { tile: tile.name });
   addLog(game, `💸 ${player.name} paused ${tile.name} for cash (+${formatRupees(val)}).`);
   clearDebtIfPaid(game);
   return { ok: true, amount: val };
@@ -972,6 +1014,7 @@ export function unmortgageProperty(game, playerId, tileIndex) {
   if (player.cash < cost) return { ok: false, error: `Need ${formatRupees(cost)}.` };
   st.mortgaged = false;
   player.cash -= cost;
+  noteMoney(game, player, -cost, "unmortgage", { tile: tile.name });
   addLog(game, `✅ ${player.name} restored rent on ${tile.name} (-${formatRupees(cost)}).`);
   return { ok: true, cost };
 }
@@ -1000,6 +1043,7 @@ function advanceTurn(game) {
   if (next) {
     game.lastHighlight = next.pos;
     game.lastMove = { playerId: next.id, fromPos: next.pos, toPos: next.pos, teleport: true };
+    logEvent("turn", { chatId: game.chatId, turn: game.turnNumber, playerId: next.id, player: next.name, isAi: Boolean(next.isAi) });
     addLog(game, `➡️ ${whoseTurn(next.name)}`);
   }
   return next;
