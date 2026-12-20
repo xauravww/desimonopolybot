@@ -1,4 +1,9 @@
 // Zero-dependency Web Audio API tabletop sound engine for Desi Monopoly
+
+// Indian clips are served by jsDelivr (GitHub CDN) so the app server sends
+// no audio bytes. The commit is pinned so a file cannot change underneath us.
+const CLIP_CDN = "https://cdn.jsdelivr.net/gh/xauravww/desimonopolybot@69f9ba8/miniapp/public/sounds";
+
 class SoundEngine {
   constructor() {
     this.ctx = null;
@@ -17,10 +22,20 @@ class SoundEngine {
   clip(name, volume = 0.6) {
     if (this.muted || this.failedClips.has(name)) return false;
     try {
-      const audio = new Audio(`/sounds/${name}.mp3`);
+      const audio = new Audio(`${CLIP_CDN}/${name}.mp3`);
       audio.volume = volume;
       audio.preload = "auto";
-      audio.addEventListener("error", () => this.failedClips.add(name), { once: true });
+      let tries = 0;
+      audio.addEventListener("error", () => {
+        tries += 1;
+        if (tries === 1) {
+          // CDN blocked or offline: use the copy that ships with the app
+          audio.src = `/sounds/${name}.mp3`;
+          audio.play().catch(() => {});
+        } else {
+          this.failedClips.add(name);
+        }
+      });
       // A blocked autoplay must not disable the clip for the whole session
       audio.play().catch(() => {});
       return true;
