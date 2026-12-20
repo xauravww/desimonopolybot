@@ -1331,7 +1331,7 @@
     { key: "debt", re: /is short by/i, rank: 8, play: () => sfx()?.debt() },
     { key: "jailOut", re: /walked out of THANA|left THANA|VIP Jugaad Pass and walked out/i, rank: 7, play: () => sfx()?.jailOut() },
     { key: "bail", re: /paid bail .*after 3 turns/i, rank: 7, play: () => sfx()?.jailOut() },
-    { key: "potWon", re: /scooped the Chai Tapri pot/i, rank: 7, play: () => sfx()?.potWon() },
+    { key: "potWon", re: /scooped the Chai Tapri pot/i, rank: 9, play: () => sfx()?.potWon() },
     { key: "rent", re: /paid .* rent to/i, rank: 6, play: () => sfx()?.rent() },
     { key: "buy", re: /bought .* for /i, rank: 6, play: () => sfx()?.buy() },
     { key: "passGo", re: /passed CHALO|crossed CHALO|landed right on CHALO/i, rank: 6, play: () => sfx()?.passGo() },

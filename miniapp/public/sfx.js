@@ -19,12 +19,18 @@ class SoundEngine {
 
   // Bundled Indian clips in /sounds. A file that fails to load is disabled
   // once, and the synthesized sound takes over from then on.
-  clip(name, volume = 0.6) {
+  clip(name, volume = 0.6, rate = 1) {
     if (this.muted || this.failedClips.has(name)) return false;
     try {
       const audio = new Audio(`${CLIP_CDN}/${name}.mp3`);
       audio.volume = volume;
       audio.preload = "auto";
+      // A small speed change gives a fresh take on the same file, and the
+      // pitch must follow the speed so a laugh can sound high or low.
+      audio.playbackRate = rate;
+      audio.preservesPitch = false;
+      audio.mozPreservesPitch = false;
+      audio.webkitPreservesPitch = false;
       let tries = 0;
       audio.addEventListener("error", () => {
         tries += 1;
@@ -178,6 +184,15 @@ class SoundEngine {
     localStorage.setItem("dm_muted", this.muted ? "1" : "0");
   }
 
+  pick(list) {
+    return list[Math.floor(Math.random() * list.length)];
+  }
+
+  // Small random pitch step, so one event never sounds the same twice.
+  jitter(steps = [-2, -1, 0, 1, 2]) {
+    return 2 ** (this.pick(steps) / 12);
+  }
+
   tone(freq, dur = 0.12, type = "triangle", gainPeak = 0.14, delay = 0, freqEnd = null) {
     if (this.muted) return;
     this.unlock();
@@ -244,146 +259,180 @@ class SoundEngine {
   }
 
   passGo() {
-    if (this.clip("horn", 0.5)) return;
+    if (this.clip("horn", 0.5, this.pick([0.96, 1, 1.04]))) return;
+    const k = this.jitter();
     [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
-      this.tone(f, 0.22, "triangle", 0.12, i * 0.075);
+      this.tone(f * k, 0.22, "triangle", 0.12, i * 0.075);
     });
   }
 
   buy() {
-    if (this.clip("wow", 0.5)) return;
+    if (this.clip("wow", 0.5, this.pick([0.95, 1, 1.05]))) return;
+    const k = this.jitter();
     // Cash register ka-ching!
-    this.tone(1046.5, 0.12, "sine", 0.14, 0);
-    this.tone(1567.98, 0.34, "sine", 0.16, 0.06);
+    this.tone(1046.5 * k, 0.12, "sine", 0.14, 0);
+    this.tone(1567.98 * k, 0.34, "sine", 0.16, 0.06);
     this.noiseBurst(0.05, 0.07, 0, 3800);
   }
 
   rent() {
-    if (this.clip("oops", 0.55)) return;
-    this.tone(440, 0.13, "sawtooth", 0.07, 0, 310);
-    this.tone(310, 0.22, "sawtooth", 0.07, 0.11, 190);
+    if (this.clip("oops", 0.55, this.pick([0.94, 1, 1.06]))) return;
+    const k = this.jitter();
+    this.tone(440 * k, 0.13, "sawtooth", 0.07, 0, 310 * k);
+    this.tone(310 * k, 0.22, "sawtooth", 0.07, 0.11, 190 * k);
   }
 
   build() {
+    const k = this.jitter([-1, 0, 1]);
     this.noiseBurst(0.04, 0.16, 0, 650);
-    this.tone(180, 0.08, "triangle", 0.18, 0, 95);
+    this.tone(180 * k, 0.08, "triangle", 0.18, 0, 95 * k);
     this.noiseBurst(0.04, 0.16, 0.12, 750);
-    this.tone(240, 0.09, "triangle", 0.16, 0.12, 120);
-    this.tone(784, 0.2, "sine", 0.09, 0.22);
+    this.tone(240 * k, 0.09, "triangle", 0.16, 0.12, 120 * k);
+    this.tone(784 * k, 0.2, "sine", 0.09, 0.22);
   }
 
   kismat() {
-    if (this.clip("tunak", 0.5)) return;
+    if (this.clip("tunak", 0.5, this.pick([0.95, 1, 1.05]))) return;
+    const k = this.jitter();
     [587.33, 739.99, 880, 1174.66, 1479.98].forEach((f, i) => {
-      this.tone(f, 0.24, "sine", 0.1, i * 0.055);
+      this.tone(f * k, 0.24, "sine", 0.1, i * 0.055);
     });
   }
 
   chanda() {
-    if (this.clip("sajjan", 0.5)) return;
+    if (this.clip("sajjan", 0.5, this.pick([0.95, 1, 1.05]))) return;
+    const k = this.jitter();
     [392, 523.25, 659.25, 783.99].forEach((f, i) => {
-      this.tone(f, 0.26, "triangle", 0.11, i * 0.07);
+      this.tone(f * k, 0.26, "triangle", 0.11, i * 0.07);
     });
   }
 
   jail() {
-    if (this.clip("drama", 0.5)) return;
-    this.tone(680, 0.16, "sawtooth", 0.08, 0, 440);
-    this.tone(680, 0.16, "sawtooth", 0.08, 0.18, 440);
-    this.tone(560, 0.25, "sawtooth", 0.07, 0.36, 300);
+    if (this.clip("drama", 0.5, this.pick([0.95, 1, 1.05]))) return;
+    const k = this.jitter([-1, 0, 1]);
+    this.tone(680 * k, 0.16, "sawtooth", 0.08, 0, 440 * k);
+    this.tone(680 * k, 0.16, "sawtooth", 0.08, 0.18, 440 * k);
+    this.tone(560 * k, 0.25, "sawtooth", 0.07, 0.36, 300 * k);
   }
 
-  // Out of THANA: doubles, bail or a VIP pass. Own bright gate-open chime.
+  // Out of THANA: a metal gate clank, then a rising freedom slide.
   jailOut() {
-    [392, 587.33, 783.99, 1174.66].forEach((f, i) => this.tone(f, 0.18, "sine", 0.12, i * 0.06));
-    this.noiseBurst(0.05, 0.06, 0.24, 2600);
+    const k = this.jitter([-1, 0, 1]);
+    this.noiseBurst(0.06, 0.16, 0, 900);
+    this.tone(196 * k, 0.13, "square", 0.09, 0.03, 140 * k);
+    [392, 587.33, 783.99, 1046.5, 1318.5].forEach((f, i) => {
+      this.tone(f * k, 0.17, "triangle", 0.15, 0.16 + i * 0.06);
+    });
+    this.noiseBurst(0.07, 0.09, 0.5, 3000);
   }
 
   // Still locked in THANA: the table laughs, then a dull wooden thud.
+  // Five speeds on the same clip give five different laughs.
   jailStuck() {
-    this.clip("laugh", 0.42);
-    this.tone(220, 0.15, "square", 0.07, 0.05, 150);
-    this.tone(160, 0.26, "square", 0.06, 0.2, 110);
+    this.clip("laugh", 0.45, this.pick([0.86, 0.93, 1, 1.08, 1.16]));
+    const k = this.jitter([-1, 0, 1]);
+    this.tone(220 * k, 0.15, "square", 0.07, 0.05, 150 * k);
+    this.tone(160 * k, 0.26, "square", 0.06, 0.2, 110 * k);
   }
 
   doubleRoll() {
-    [783.99, 1046.5].forEach((f, i) => this.tone(f, 0.12, "triangle", 0.1, i * 0.06));
+    const k = this.jitter();
+    [783.99, 1046.5].forEach((f, i) => this.tone(f * k, 0.12, "triangle", 0.1, i * 0.06));
   }
 
   // Tax or a card charge: a small sad slide, its own voice.
   tax() {
-    this.tone(349.23, 0.18, "sine", 0.1, 0, 261.63);
-    this.tone(261.63, 0.28, "sine", 0.09, 0.17, 174.61);
+    const k = this.jitter();
+    this.tone(349.23 * k, 0.18, "sine", 0.1, 0, 261.63 * k);
+    this.tone(261.63 * k, 0.28, "sine", 0.09, 0.17, 174.61 * k);
   }
 
-  // Someone scooped the Chai Tapri pot: a coin cascade of its own.
+  // Jackpot: someone scooped the Chai Tapri pot. Big coin fanfare.
   potWon() {
-    [1046.5, 1318.5, 1567.98, 2093].forEach((f, i) => this.tone(f, 0.1, "triangle", 0.1, i * 0.05));
-    this.tone(523.25, 0.3, "sine", 0.12, 0.18);
-    this.noiseBurst(0.04, 0.06, 0.02, 4200);
+    const k = this.jitter([-1, 0, 1]);
+    [523.25, 783.99, 1046.5, 1318.5].forEach((f, i) => {
+      this.tone(f * k, 0.19, "triangle", 0.22, i * 0.06);
+    });
+    [1567.98, 2093, 2637].forEach((f, i) => {
+      this.tone(f * k, 0.12, "sine", 0.16, 0.26 + i * 0.05);
+    });
+    this.tone(261.63 * k, 0.5, "sine", 0.14, 0.04);
+    this.noiseBurst(0.06, 0.12, 0.24, 4400);
+    this.noiseBurst(0.05, 0.1, 0.36, 5200);
   }
 
   // Full set owned: its own rising prize chime, no shared clip.
   monopoly() {
+    const k = this.jitter();
     [659.25, 830.61, 1046.5, 1318.5, 1567.98].forEach((f, i) => {
-      this.tone(f, 0.24, "sine", 0.13, i * 0.07);
+      this.tone(f * k, 0.24, "sine", 0.13, i * 0.07);
     });
     this.noiseBurst(0.05, 0.07, 0.4, 3200);
   }
 
   sell() {
-    this.tone(320, 0.1, "triangle", 0.1, 0, 220);
+    const k = this.jitter();
+    this.tone(320 * k, 0.1, "triangle", 0.1, 0, 220 * k);
     this.noiseBurst(0.03, 0.09, 0.05, 900);
   }
 
   mortgage() {
-    this.tone(260, 0.14, "sawtooth", 0.06, 0, 180);
+    const k = this.jitter();
+    this.tone(260 * k, 0.14, "sawtooth", 0.06, 0, 180 * k);
     this.noiseBurst(0.04, 0.1, 0.05, 520);
   }
 
   unmortgage() {
-    [523.25, 659.25].forEach((f, i) => this.tone(f, 0.15, "sine", 0.1, i * 0.07));
+    const k = this.jitter();
+    [523.25, 659.25].forEach((f, i) => this.tone(f * k, 0.15, "sine", 0.1, i * 0.07));
   }
 
   // A debt is due, or the bank is taking assets.
   debt() {
-    this.tone(300, 0.18, "square", 0.08, 0, 200);
-    this.tone(240, 0.22, "square", 0.07, 0.2, 160);
+    const k = this.jitter();
+    this.tone(300 * k, 0.18, "square", 0.08, 0, 200 * k);
+    this.tone(240 * k, 0.22, "square", 0.07, 0.2, 160 * k);
   }
 
   // Bankrupt: a long falling sigh, kept apart from the THANA sound.
   bankrupt() {
-    this.tone(329.63, 0.24, "sine", 0.1, 0, 246.94);
-    this.tone(246.94, 0.3, "sine", 0.09, 0.22, 164.81);
-    this.tone(164.81, 0.6, "sine", 0.08, 0.52, 82.41);
+    const k = this.jitter();
+    this.tone(329.63 * k, 0.24, "sine", 0.1, 0, 246.94 * k);
+    this.tone(246.94 * k, 0.3, "sine", 0.09, 0.22, 164.81 * k);
+    this.tone(164.81 * k, 0.6, "sine", 0.08, 0.52, 82.41 * k);
   }
 
   // A debt got cleared: light two-note chime.
   payOk() {
-    this.tone(659.25, 0.11, "sine", 0.09, 0);
-    this.tone(880, 0.16, "sine", 0.09, 0.09);
+    const k = this.jitter();
+    this.tone(659.25 * k, 0.11, "sine", 0.09, 0);
+    this.tone(880 * k, 0.16, "sine", 0.09, 0.09);
   }
 
   join() {
-    this.tone(587.33, 0.09, "sine", 0.09, 0);
-    this.tone(880, 0.12, "sine", 0.08, 0.07);
+    const k = this.jitter();
+    this.tone(587.33 * k, 0.09, "sine", 0.09, 0);
+    this.tone(880 * k, 0.12, "sine", 0.08, 0.07);
   }
 
   // Small tick when a token stops on a tile, so the table hears the landing.
   land() {
-    this.tone(660, 0.07, "triangle", 0.09, 0, 520);
+    const k = this.jitter();
+    this.tone(660 * k, 0.07, "triangle", 0.09, 0, 520 * k);
     this.noiseBurst(0.02, 0.04, 0, 1500);
   }
 
   leave() {
-    this.tone(523.25, 0.12, "sine", 0.09, 0);
-    this.tone(392, 0.18, "sine", 0.08, 0.1);
+    const k = this.jitter();
+    this.tone(523.25 * k, 0.12, "sine", 0.09, 0);
+    this.tone(392 * k, 0.18, "sine", 0.08, 0.1);
   }
 
   win() {
-    if (this.clip("jaihind", 0.7)) return;
+    if (this.clip("jaihind", 0.7, this.pick([0.97, 1, 1.03]))) return;
+    const k = this.jitter([-1, 0, 1]);
     [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => {
-      this.tone(f, 0.45, "triangle", 0.14, i * 0.09);
+      this.tone(f * k, 0.45, "triangle", 0.14, i * 0.09);
     });
   }
 
