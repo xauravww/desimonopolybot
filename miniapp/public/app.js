@@ -1266,7 +1266,6 @@
     if (next.lastQuip?.text && next.lastQuip.ts && next.lastQuip.ts !== state.lastQuipTs) {
       state.lastQuipTs = next.lastQuip.ts;
       if (prev) {
-        sfx()?.quip();
         sfx()?.speak(next.lastQuip.text, next.lastQuip.name);
       }
     }

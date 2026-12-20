@@ -293,10 +293,10 @@ class SoundEngine {
     this.tone(560, 0.25, "sawtooth", 0.07, 0.36, 300);
   }
 
-  // Out of THANA: doubles, bail or a VIP pass all use this happy horn.
+  // Out of THANA: doubles, bail or a VIP pass. Own bright gate-open chime.
   jailOut() {
-    if (this.clip("horn", 0.4)) return;
-    [523.25, 659.25, 783.99].forEach((f, i) => this.tone(f, 0.2, "triangle", 0.12, i * 0.07));
+    [392, 587.33, 783.99, 1174.66].forEach((f, i) => this.tone(f, 0.18, "sine", 0.12, i * 0.06));
+    this.noiseBurst(0.05, 0.06, 0.24, 2600);
   }
 
   // Still locked in THANA: a dull wooden thud.
@@ -309,22 +309,25 @@ class SoundEngine {
     [783.99, 1046.5].forEach((f, i) => this.tone(f, 0.12, "triangle", 0.1, i * 0.06));
   }
 
-  // Tax or a card charge: a small sad slide.
+  // Tax or a card charge: a small sad slide, its own voice.
   tax() {
-    if (this.clip("oops", 0.32)) return;
-    this.tone(392, 0.16, "sine", 0.1, 0, 294);
-    this.tone(294, 0.26, "sine", 0.09, 0.15, 196);
+    this.tone(349.23, 0.18, "sine", 0.1, 0, 261.63);
+    this.tone(261.63, 0.28, "sine", 0.09, 0.17, 174.61);
   }
 
-  // Someone scooped the Chai Tapri pot.
+  // Someone scooped the Chai Tapri pot: a coin cascade of its own.
   potWon() {
-    if (this.clip("sajjan", 0.62)) return;
-    [392, 523.25, 659.25, 783.99, 1046.5].forEach((f, i) => this.tone(f, 0.22, "triangle", 0.12, i * 0.06));
+    [1046.5, 1318.5, 1567.98, 2093].forEach((f, i) => this.tone(f, 0.1, "triangle", 0.1, i * 0.05));
+    this.tone(523.25, 0.3, "sine", 0.12, 0.18);
+    this.noiseBurst(0.04, 0.06, 0.02, 4200);
   }
 
+  // Full set owned: its own rising prize chime, no shared clip.
   monopoly() {
-    if (this.clip("wow", 0.66)) return;
-    [659.25, 880, 1046.5, 1318.5].forEach((f, i) => this.tone(f, 0.28, "triangle", 0.13, i * 0.08));
+    [659.25, 830.61, 1046.5, 1318.5, 1567.98].forEach((f, i) => {
+      this.tone(f, 0.24, "sine", 0.13, i * 0.07);
+    });
+    this.noiseBurst(0.05, 0.07, 0.4, 3200);
   }
 
   sell() {
@@ -347,11 +350,11 @@ class SoundEngine {
     this.tone(240, 0.22, "square", 0.07, 0.2, 160);
   }
 
+  // Bankrupt: a long falling sigh, kept apart from the THANA sound.
   bankrupt() {
-    if (this.clip("drama", 0.62)) return;
-    this.tone(440, 0.2, "sawtooth", 0.08, 0, 300);
-    this.tone(300, 0.24, "sawtooth", 0.08, 0.2, 180);
-    this.tone(180, 0.4, "sawtooth", 0.07, 0.44, 90);
+    this.tone(329.63, 0.24, "sine", 0.1, 0, 246.94);
+    this.tone(246.94, 0.3, "sine", 0.09, 0.22, 164.81);
+    this.tone(164.81, 0.6, "sine", 0.08, 0.52, 82.41);
   }
 
   // A debt got cleared: light two-note chime.
@@ -383,10 +386,6 @@ class SoundEngine {
     });
   }
 
-  // Soft laugh under a bot's table talk
-  quip() {
-    this.clip("laugh", 0.28);
-  }
 }
 
 window.dmSfx = new SoundEngine();
