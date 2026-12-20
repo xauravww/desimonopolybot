@@ -131,6 +131,7 @@ export function createGameState(chatId, creatorId, creatorName) {
     hasRolled: false,
     canRollAgain: false,
     pendingBuy: null, // tile index waiting for Buy/Skip
+    pendingDebt: null, // a shortfall the player must settle before play continues
     pendingTrade: null, // { id, fromId, toId, giveCash, getCash, giveProp, getProp }
     lastDice: null, // [d1, d2]
     lastCard: null, // { deck: 'kismat'|'chanda', title, text, playerId }
@@ -459,6 +460,8 @@ function checkWinner(game) {
   }
 }
 
+export const DEBT_GRACE_MS = 60000; // how long a player may pick what to sell
+
 function chargePlayer(game, payer, amount, receiver = null, toPot = false) {
   // Absolute guard: a player can never pay rent to themselves
   if (receiver && String(receiver.id) === String(payer.id)) return;
@@ -468,32 +471,123 @@ function chargePlayer(game, payer, amount, receiver = null, toPot = false) {
   } else if (toPot) {
     game.pot += amount;
   }
-  // Auto-liquidate if negative cash
-  if (payer.cash < 0) {
+  if (payer.cash < 0) handleShortfall(game, payer, receiver, toPot);
+}
+
+function ownedAssets(game, player) {
+  const sellable = getSellableHouseTiles(game, player.id);
+  const mortgageable = getMortgageableTiles(game, player.id);
+  return sellable.length > 0 || mortgageable.length > 0;
+}
+
+// Cash is negative after a payment. Humans decide what to sell, AI bots
+// liquidate on their own, and a player with nothing left goes bankrupt.
+function handleShortfall(game, payer, receiver, toPot) {
+  if (payer.isAi) {
     autoRescueCash(game, payer);
+    if (payer.cash < 0) settleBankruptcy(game, payer, receiver);
+    return;
   }
-  if (payer.cash < 0) {
-    payer.bankrupt = true;
-    const leftover = Math.max(0, payer.cash + amount);
-    // Transfer remaining properties to receiver or return to bank
-    for (const [idxStr, st] of Object.entries(game.properties)) {
-      if (st.ownerId === payer.id) {
-        if (receiver) {
-          st.ownerId = receiver.id;
-          st.houses = 0;
-        } else {
-          delete game.properties[idxStr];
-        }
+  if (!ownedAssets(game, payer)) {
+    settleBankruptcy(game, payer, receiver);
+    return;
+  }
+  const need = Math.ceil(-payer.cash);
+  game.pendingDebt = {
+    playerId: payer.id,
+    playerName: payer.name,
+    amount: need,
+    creditorId: receiver ? receiver.id : null,
+    creditorName: receiver ? receiver.name : null,
+    toPot: Boolean(toPot),
+    deadline: Date.now() + DEBT_GRACE_MS,
+  };
+  addLog(game, `🧾 ${payer.name} is short by ${formatRupees(need)}. Sell a building or pause rent to pay it.`);
+}
+
+function settleBankruptcy(game, payer, receiver) {
+  payer.bankrupt = true;
+  const leftover = Math.max(0, payer.cash);
+  for (const [idxStr, st] of Object.entries(game.properties)) {
+    if (st.ownerId === payer.id) {
+      if (receiver) {
+        st.ownerId = receiver.id;
+        st.houses = 0;
+      } else {
+        delete game.properties[idxStr];
       }
     }
-    if (receiver && payer.cash < 0) {
-      // receiver only keeps what payer actually had
-      receiver.cash = Math.max(0, receiver.cash + payer.cash);
-    }
-    payer.cash = 0;
-    addLog(game, `💸 ${payer.name} went BANKRUPT${receiver ? ` to ${receiver.name}` : ""}! (${formatRupees(leftover)} settled)`);
-    checkWinner(game);
   }
+  if (receiver && payer.cash < 0) {
+    // receiver only keeps what payer actually had
+    receiver.cash = Math.max(0, receiver.cash + payer.cash);
+  }
+  payer.cash = 0;
+  if (game.pendingDebt && String(game.pendingDebt.playerId) === String(payer.id)) game.pendingDebt = null;
+  addLog(game, `💸 ${payer.name} went BANKRUPT${receiver ? ` to ${receiver.name}` : ""}! (${formatRupees(leftover)} settled)`);
+  checkWinner(game);
+}
+
+// Paying by selling brings cash back to zero or more — then play resumes.
+function clearDebtIfPaid(game) {
+  const debt = game.pendingDebt;
+  if (!debt) return;
+  const payer = getPlayerById(game, debt.playerId);
+  if (!payer) {
+    game.pendingDebt = null;
+    return;
+  }
+  if (payer.cash >= 0) {
+    game.pendingDebt = null;
+    addLog(game, `✅ ${payer.name} settled the debt. Play continues.`);
+  } else if (!ownedAssets(game, payer)) {
+    // Nothing left to sell — the debt ends in bankruptcy
+    const receiver = debt.creditorId ? getPlayerById(game, debt.creditorId) : null;
+    game.pendingDebt = null;
+    settleBankruptcy(game, payer, receiver);
+  }
+}
+
+function debtBlock(game, playerId) {
+  const debt = game.pendingDebt;
+  if (!debt) return null;
+  if (String(debt.playerId) === String(playerId)) {
+    return { ok: false, error: "Settle your debt first: sell a building, pause rent or declare bankruptcy." };
+  }
+  return { ok: false, error: `Waiting for ${debt.playerName} to settle a debt.` };
+}
+
+export function declareBankrupt(game, playerId) {
+  const debt = game.pendingDebt;
+  if (!debt) return { ok: false, error: "You have no debt to settle." };
+  if (String(debt.playerId) !== String(playerId)) return { ok: false, error: "Only the player in debt can do that." };
+  const payer = getPlayerById(game, debt.playerId);
+  if (!payer) return { ok: false, error: "Player not found." };
+  const receiver = debt.creditorId ? getPlayerById(game, debt.creditorId) : null;
+  game.pendingDebt = null;
+  settleBankruptcy(game, payer, receiver);
+  return { ok: true };
+}
+
+// Grace period over: the bank settles the debt automatically.
+export function enforceDebtTimeout(game) {
+  const debt = game && game.pendingDebt;
+  if (!debt || Date.now() < debt.deadline) return false;
+  const payer = getPlayerById(game, debt.playerId);
+  if (!payer) {
+    game.pendingDebt = null;
+    return true;
+  }
+  const receiver = debt.creditorId ? getPlayerById(game, debt.creditorId) : null;
+  autoRescueCash(game, payer);
+  if (payer.cash < 0) {
+    game.pendingDebt = null;
+    settleBankruptcy(game, payer, receiver);
+  } else {
+    game.pendingDebt = null;
+    addLog(game, `⏳ ${payer.name} ran out of time. The bank sold assets to cover the debt.`);
+  }
+  return true;
 }
 
 function autoRescueCash(game, player) {
@@ -683,6 +777,8 @@ function applyCard(game, player, card, diceSum) {
 }
 
 export function rollDice(game, playerId) {
+  const blocked = debtBlock(game, playerId);
+  if (blocked) return blocked;
   const player = getCurrentPlayer(game);
   if (game.status !== "playing") return { ok: false, error: "Game is not active." };
   if (!player || player.id !== String(playerId)) return { ok: false, error: "Not your turn." };
@@ -757,6 +853,8 @@ function moveAndLand(game, player, sum) {
 }
 
 export function payJailFine(game, playerId) {
+  const blocked = debtBlock(game, playerId);
+  if (blocked) return blocked;
   const player = getCurrentPlayer(game);
   if (!player || player.id !== String(playerId)) return { ok: false, error: "Not your turn." };
   if (!player.inJail) return { ok: false, error: "You're not in THANA." };
@@ -769,6 +867,8 @@ export function payJailFine(game, playerId) {
 }
 
 export function useJailCard(game, playerId) {
+  const blocked = debtBlock(game, playerId);
+  if (blocked) return blocked;
   const player = getCurrentPlayer(game);
   if (!player || player.id !== String(playerId)) return { ok: false, error: "Not your turn." };
   if (!player.inJail || player.jailCards <= 0) return { ok: false, error: "No VIP Jugaad Pass available." };
@@ -780,6 +880,8 @@ export function useJailCard(game, playerId) {
 }
 
 export function buyProperty(game, playerId) {
+  const blocked = debtBlock(game, playerId);
+  if (blocked) return blocked;
   const player = getCurrentPlayer(game);
   if (!player || player.id !== String(playerId)) return { ok: false, error: "Not your turn." };
   if (game.pendingBuy === null) return { ok: false, error: "Nothing to buy right now." };
@@ -797,6 +899,8 @@ export function buyProperty(game, playerId) {
 }
 
 export function declineProperty(game, playerId) {
+  const blocked = debtBlock(game, playerId);
+  if (blocked) return blocked;
   const player = getCurrentPlayer(game);
   if (!player || player.id !== String(playerId)) return { ok: false, error: "Not your turn." };
   if (game.pendingBuy === null) return { ok: false, error: "Nothing to skip." };
@@ -807,6 +911,8 @@ export function declineProperty(game, playerId) {
 }
 
 export function buildHouse(game, playerId, tileIndex) {
+  const blocked = debtBlock(game, playerId);
+  if (blocked) return blocked;
   const player = getPlayerById(game, playerId);
   if (!player || player.bankrupt) return { ok: false, error: "Invalid player." };
   const buildable = getBuildableTiles(game, playerId);
@@ -835,6 +941,7 @@ export function sellHouse(game, playerId, tileIndex) {
   game.properties[match.index].houses -= 1;
   player.cash += match.refund;
   addLog(game, `🔨 ${player.name} sold a house on ${match.name} (+${formatRupees(match.refund)}).`);
+  clearDebtIfPaid(game);
   return { ok: true };
 }
 
@@ -849,10 +956,13 @@ export function mortgageProperty(game, playerId, tileIndex) {
   st.mortgaged = true;
   player.cash += val;
   addLog(game, `💸 ${player.name} paused ${tile.name} for cash (+${formatRupees(val)}).`);
+  clearDebtIfPaid(game);
   return { ok: true, amount: val };
 }
 
 export function unmortgageProperty(game, playerId, tileIndex) {
+  const blocked = debtBlock(game, playerId);
+  if (blocked) return blocked;
   const player = getPlayerById(game, playerId);
   const st = game.properties[tileIndex];
   const tile = BOARD[tileIndex];
@@ -896,6 +1006,8 @@ function advanceTurn(game) {
 }
 
 export function endTurn(game, playerId) {
+  const blocked = debtBlock(game, playerId);
+  if (blocked) return blocked;
   const player = getCurrentPlayer(game);
   if (game.status !== "playing") return { ok: false, error: "Game not active." };
   if (!player || player.id !== String(playerId)) return { ok: false, error: "Not your turn." };
@@ -928,6 +1040,7 @@ export function leaveGame(game, playerId) {
 
   player.bankrupt = true;
   player.cash = 0;
+  if (game.pendingDebt && String(game.pendingDebt.playerId) === String(player.id)) game.pendingDebt = null;
   for (const [idxStr, st] of Object.entries(game.properties || {})) {
     if (String(st.ownerId) === String(player.id)) delete game.properties[idxStr];
   }

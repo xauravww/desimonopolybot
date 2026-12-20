@@ -619,6 +619,8 @@
       : `Turn ${game.turnNumber} • ${cur?.name || "—"}${cur?.isAi ? " (AI)" : ""}`;
     $("potBadge").textContent = `☕ POT ${formatRupees(game.pot)}`;
 
+    renderDebt(game);
+
     if (game.lastDice?.length === 2) {
       setDie($("die1"), game.lastDice[0]);
       setDie($("die2"), game.lastDice[1]);
@@ -704,6 +706,21 @@
       return;
     }
     $("winnerModal").classList.add("hidden");
+
+    if (game.pendingDebt) {
+      const d = game.pendingDebt;
+      dock.appendChild(
+        makeBtn(
+          d.isMine
+            ? `🧾 Settling ${formatRupees(d.amount)} — tap above (${d.secondsLeft}s)`
+            : `⏳ ${d.playerName} is settling ${formatRupees(d.amount)} (${d.secondsLeft}s)`,
+          "btn-ghost btn-span2",
+          () => {},
+          true
+        )
+      );
+      return;
+    }
 
     if (cur?.isAi) {
       dock.appendChild(makeBtn(`🤖 ${cur.name} is thinking…`, "btn-ghost btn-span2", () => {}, true));
@@ -814,6 +831,65 @@
     $("eventText").textContent = card.text;
     $("eventModal").classList.remove("hidden");
     if (isK) sfx()?.kismat(); else sfx()?.chanda();
+  }
+
+  function renderDebt(game) {
+    const modal = $("debtModal");
+    if (!modal) return;
+    const debt = game?.pendingDebt;
+    if (!debt || !debt.isMine || game.status !== "playing") {
+      modal.classList.add("hidden");
+      return;
+    }
+    const acts = game.myActions || {};
+    const sellable = acts.sellable || [];
+    const mortgageable = (acts.mortgageable || []).filter((m) => !sellable.some((s) => s.index === m.index));
+    const content = $("debtContent");
+
+    content.innerHTML = "";
+    const title = document.createElement("h2");
+    title.className = "debt-title";
+    title.textContent = `Need ${formatRupees(debt.amount)}`;
+    content.appendChild(title);
+
+    const sub = document.createElement("p");
+    sub.className = "debt-sub";
+    sub.textContent = sellable.length || mortgageable.length
+      ? `Sell a building or pause rent to raise the cash. The bank settles it in ${debt.secondsLeft}s if you do nothing.`
+      : "No assets left to sell. Declare bankruptcy to end your game.";
+    content.appendChild(sub);
+
+    const list = document.createElement("div");
+    list.className = "debt-list";
+    sellable.forEach((s) => {
+      list.appendChild(
+        makeBtn(`🔨 Sell ${s.label} on ${s.name} (+${formatRupees(s.refund)})`, "btn-ghost btn-block", () => {
+          sfx()?.click();
+          haptic("light");
+          apiAction("sellhouse", { tileIndex: s.index });
+        })
+      );
+    });
+    mortgageable.forEach((m) => {
+      list.appendChild(
+        makeBtn(`💸 Pause rent on ${m.name} (+${formatRupees(m.mortgage)})`, "btn-ghost btn-block", () => {
+          sfx()?.click();
+          haptic("light");
+          apiAction("mortgage", { tileIndex: m.index });
+        })
+      );
+    });
+    content.appendChild(list);
+
+    content.appendChild(
+      makeBtn("🏳️ Declare Bankrupt", "btn-danger btn-block", () => {
+        sfx()?.rent();
+        haptic("error");
+        apiAction("declarebankrupt");
+      })
+    );
+
+    modal.classList.remove("hidden");
   }
 
   function openTileSheet(idx) {
@@ -1190,6 +1266,7 @@
     if (next.lastQuip?.text && next.lastQuip.ts && next.lastQuip.ts !== state.lastQuipTs) {
       state.lastQuipTs = next.lastQuip.ts;
       if (prev) {
+        sfx()?.quip();
         sfx()?.speak(next.lastQuip.text, next.lastQuip.name);
       }
     }

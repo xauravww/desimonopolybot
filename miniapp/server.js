@@ -28,6 +28,8 @@ import {
   buyProperty,
   declineProperty,
   leaveGame,
+  declareBankrupt,
+  enforceDebtTimeout,
   payJailFine,
   useJailCard,
   buildHouse,
@@ -36,6 +38,7 @@ import {
   unmortgageProperty,
   endTurn,
   getCurrentPlayer,
+  getPlayerById,
   getBuildableTiles,
   getMortgageableTiles,
   getSellableHouseTiles,
@@ -257,6 +260,7 @@ function buildAnnouncement(game, action, actorName, prevPendingBuy = null, prevW
   if (action === "sellhouse") return `${actor} sold a building.`;
   if (action === "mortgage") return `${actor} paused rent for a cash loan.`;
   if (action === "unmortgage") return `${actor} paid back the loan. Rent is active again.`;
+  if (action === "declarebankrupt") return `${actor} declared bankruptcy.`;
   if (action === "leave") return `${actor} left the table.`;
   if (action === "jailpay") return `${actor} paid bail and left Thana.`;
   if (action === "jailcard") return `${actor} used a VIP pass and left Thana.`;
@@ -346,6 +350,20 @@ function serializeState(game, userId) {
     hasRolled: game.hasRolled,
     canRollAgain: game.canRollAgain,
     pendingBuy: game.pendingBuy,
+    pendingDebt: (() => {
+      const debt = game.pendingDebt;
+      if (!debt) return null;
+      const debtor = getPlayerById(game, debt.playerId);
+      return {
+        playerId: debt.playerId,
+        playerName: debt.playerName,
+        amount: Math.max(0, Math.ceil(-(debtor?.cash || 0))),
+        creditorName: debt.creditorName || null,
+        deadline: debt.deadline,
+        secondsLeft: Math.max(0, Math.ceil((debt.deadline - Date.now()) / 1000)),
+        isMine: String(debt.playerId) === String(userId),
+      };
+    })(),
     lastDice: game.lastDice,
     lastCard: game.lastCard,
     lastMove: game.lastMove,
@@ -465,6 +483,8 @@ export function createMiniAppExpress() {
     const chatKey = resolveChatId(req);
     const user = resolveUser(req);
     let game = await loadGame(chatKey);
+    // A debt nobody answered auto-settles once its grace period is over
+    if (game && enforceDebtTimeout(game)) await saveGame(game);
     res.json({ user, state: serializeState(game, user.id) });
   });
 
@@ -549,10 +569,23 @@ export function createMiniAppExpress() {
         return res.status(404).json({ ok: false, error: "No active game in this chat." });
       }
 
+      // While someone settles a debt only that player's sell / mortgage /
+      // bankrupt moves go through; everyone else waits.
+      const debt = game.pendingDebt;
+      if (debt && !["sellhouse", "mortgage", "declarebankrupt", "chat", "rename", "leave"].includes(action)) {
+        const err = String(debt.playerId) === String(user.id)
+          ? "Settle your debt first: sell a building, pause rent or declare bankruptcy."
+          : `Waiting for ${debt.playerName} to settle a debt.`;
+        return res.status(409).json({ ok: false, error: err, state: serializeState(game, user.id) });
+      }
+
       const prevPendingBuy = game.pendingBuy;
       const prevWasFinished = game.status === "finished";
 
       switch (action) {
+        case "declarebankrupt":
+          result = declareBankrupt(game, user.id);
+          break;
         case "join":
           result = joinGame(game, user.id, user.name);
           break;

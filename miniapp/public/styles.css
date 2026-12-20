@@ -872,6 +872,31 @@ html, body {
   .join-code-row { flex-direction: column; }
   .join-code-row .btn { width: 100%; }
 }
+/* Debt settlement */
+.debt-wrap { padding: 18px 16px 16px; }
+.debt-title {
+  margin: 0 0 4px;
+  font-family: var(--font-display);
+  font-size: 21px;
+  color: var(--bg-deep);
+}
+.debt-sub { margin: 0 0 12px; font-size: 12px; font-weight: 600; color: #5d6a78; }
+.debt-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: 42vh;
+  overflow-y: auto;
+  margin-bottom: 12px;
+  padding-right: 2px;
+}
+.debt-list .btn {
+  justify-content: flex-start;
+  text-align: left;
+  font-size: 12.5px;
+  padding: 10px 12px;
+}
+
 .name-card { padding: 20px 18px 18px; text-align: center; }
 .name-card h2 {
   margin: 0 0 4px;

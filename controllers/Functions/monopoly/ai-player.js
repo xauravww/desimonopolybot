@@ -116,6 +116,24 @@ function naturalFallback(player, kind, ctx = {}) {
       `Paying up this round. Next turn I bounce back.`,
       `Fair enough. You got me on that square.`,
     ],
+    own: {
+      ChachaJi: [
+        `Back on my own place. Time to sit and plan.`,
+        `My own square. No rent either way. Let me think.`,
+      ],
+      StartupBro: [
+        `Standing on my own turf. Planning the next move.`,
+        `My own property. Good spot to build next time.`,
+      ],
+      AuntyJi: [
+        `Home ground dear. Nobody pays me here but I am happy.`,
+        `My own place. Safe stop for this turn.`,
+      ],
+      JugaadKing: [
+        `My own square. Time to work out a smarter play.`,
+        `On my own ground. No rent here. Thinking ahead.`,
+      ],
+    },
     generic: [
       `Interesting turn. Let's see how the board shakes out.`,
       `Staying patient and watching the board.`,
@@ -123,7 +141,7 @@ function naturalFallback(player, kind, ctx = {}) {
     ],
   };
 
-  if (kind === "buy" || kind === "skip") {
+  if (kind === "buy" || kind === "skip" || kind === "own") {
     const group = lines[kind][player.name] || lines[kind].ChachaJi;
     return pick(group);
   }
@@ -139,6 +157,7 @@ Strict rules:
 - Avoid commas! Use at most 1 comma total or none at all. Write short crisp sentences.
 - NEVER mention money amounts or any numbers. No digits and no number words like thousand lakh or rupees. Talk about the feeling or the plan instead.
 - NEVER tell someone else to buy a property that YOU just landed on.
+- If you landed on your OWN place, nobody pays you rent and you pay nothing. Never talk about rent or collecting money there.
 - Max 13 words. Output ONLY the line with no quotes and no markdown.`;
 }
 
@@ -184,9 +203,17 @@ export async function generateAiQuip(game, player, summaryText) {
   const normalized = String(summaryText || "")
     .replace(new RegExp(`^[^a-zA-Z0-9]*${owner.name}\\s+`, "i"), "You ")
     .replace(/You's/gi, "your");
-  const raw = await askLLM(buildPersonaSystemPrompt(owner), `What just happened: ${normalized}`, 48);
-  const kind = /rent/i.test(normalized) ? "rent" : "generic";
-  return cleanQuip(raw) || naturalFallback(owner, kind);
+  // Landing on your own place means no rent either way — the model gets told so
+  const ownPlace = /visited their own|your own/i.test(normalized);
+  const fact = ownPlace
+    ? `${normalized} Nobody pays you rent and you pay nothing here.`
+    : normalized;
+  const raw = await askLLM(buildPersonaSystemPrompt(owner), `What just happened: ${fact}`, 48);
+  let quip = cleanQuip(raw);
+  // Drop any line that still claims rent on an own-place stop
+  if (ownPlace && quip && /\b(rent|collect|collecting|charge|charged|paid|pay|income)\b/i.test(quip)) quip = "";
+  const kind = ownPlace ? "own" : /rent/i.test(normalized) ? "rent" : "generic";
+  return quip || naturalFallback(owner, kind);
 }
 
 export async function replyToChat(game, aiPlayer, userName, userText) {

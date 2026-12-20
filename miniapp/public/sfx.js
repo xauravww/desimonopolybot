@@ -9,6 +9,25 @@ class SoundEngine {
     this.speechQueue = [];
     this.speaking = false;
     this.watchdog = null;
+    this.failedClips = new Set();
+  }
+
+  // Bundled Indian clips in /sounds. A file that fails to load is disabled
+  // once, and the synthesized sound takes over from then on.
+  clip(name, volume = 0.6) {
+    if (this.muted || this.failedClips.has(name)) return false;
+    try {
+      const audio = new Audio(`/sounds/${name}.mp3`);
+      audio.volume = volume;
+      audio.preload = "auto";
+      audio.addEventListener("error", () => this.failedClips.add(name), { once: true });
+      // A blocked autoplay must not disable the clip for the whole session
+      audio.play().catch(() => {});
+      return true;
+    } catch {
+      this.failedClips.add(name);
+      return false;
+    }
   }
 
   setVoiceMuted(m) {
@@ -210,12 +229,14 @@ class SoundEngine {
   }
 
   passGo() {
+    if (this.clip("horn", 0.5)) return;
     [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
       this.tone(f, 0.22, "triangle", 0.12, i * 0.075);
     });
   }
 
   buy() {
+    if (this.clip("wow", 0.5)) return;
     // Cash register ka-ching!
     this.tone(1046.5, 0.12, "sine", 0.14, 0);
     this.tone(1567.98, 0.34, "sine", 0.16, 0.06);
@@ -223,6 +244,7 @@ class SoundEngine {
   }
 
   rent() {
+    if (this.clip("oops", 0.55)) return;
     this.tone(440, 0.13, "sawtooth", 0.07, 0, 310);
     this.tone(310, 0.22, "sawtooth", 0.07, 0.11, 190);
   }
@@ -236,27 +258,36 @@ class SoundEngine {
   }
 
   kismat() {
+    if (this.clip("tunak", 0.5)) return;
     [587.33, 739.99, 880, 1174.66, 1479.98].forEach((f, i) => {
       this.tone(f, 0.24, "sine", 0.1, i * 0.055);
     });
   }
 
   chanda() {
+    if (this.clip("sajjan", 0.5)) return;
     [392, 523.25, 659.25, 783.99].forEach((f, i) => {
       this.tone(f, 0.26, "triangle", 0.11, i * 0.07);
     });
   }
 
   jail() {
+    if (this.clip("drama", 0.5)) return;
     this.tone(680, 0.16, "sawtooth", 0.08, 0, 440);
     this.tone(680, 0.16, "sawtooth", 0.08, 0.18, 440);
     this.tone(560, 0.25, "sawtooth", 0.07, 0.36, 300);
   }
 
   win() {
+    if (this.clip("jaihind", 0.7)) return;
     [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => {
       this.tone(f, 0.45, "triangle", 0.14, i * 0.09);
     });
+  }
+
+  // Soft laugh under a bot's table talk
+  quip() {
+    this.clip("laugh", 0.28);
   }
 }
 
