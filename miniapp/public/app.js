@@ -522,7 +522,6 @@
       if (tokEl) tokEl.classList.add("hopping");
       syncTokens(game, { playerId: move.playerId, pos });
       sfx()?.hop(i);
-      if (pos === 0) sfx()?.passGo();
       await new Promise((r) => setTimeout(r, MOVE_STEP_MS));
       if (tokEl) tokEl.classList.remove("hopping");
       await new Promise((r) => setTimeout(r, MOVE_STEP_PAUSE_MS));
@@ -831,7 +830,8 @@
     $("eventTitle").textContent = card.title;
     $("eventText").textContent = card.text;
     $("eventModal").classList.remove("hidden");
-    if (isK) sfx()?.kismat(); else sfx()?.chanda();
+    // The card sound waits its turn, so it never talks over a move sound.
+    queueSfx(() => (isK ? sfx()?.kismat() : sfx()?.chanda()), 900);
   }
 
   function renderDebt(game) {
@@ -1291,6 +1291,9 @@
       syncTokens(next);
     }
 
+    // One sound lane: the move sounds start before the card sound.
+    playLogSounds(next, prev);
+
     // Pop up Kismat / Chanda cards on ALL phones when newly drawn
     if (next.lastCard && isNewUpdate) {
       const ck = `${next.lastCard.deck}_${next.lastCard.title}_${next.turnNumber}_${next.lastCard.playerId}`;
@@ -1316,22 +1319,20 @@
       state.lastChatCount = chatCount;
     }
 
-    playLogSounds(next, prev);
-
     scheduleAiIfNeeded(next);
   }
 
   // One sound per kind of event, in order of importance. Any new game log
   // line can fire these, so a friend's move on a polled phone also plays.
   const LOG_SOUNDS = [
-    { key: "win", re: /WINS Desi Monopoly|Everyone left the table/i, rank: 10, play: () => sfx()?.win() },
-    { key: "bankrupt", re: /went BANKRUPT|ran out of time/i, rank: 9, play: () => sfx()?.bankrupt() },
-    { key: "jail", re: /landed in THANA|got busted to THANA/i, rank: 9, play: () => sfx()?.jail() },
+    { key: "win", re: /WINS Desi Monopoly|Everyone left the table/i, rank: 10, dur: 1600, play: () => sfx()?.win() },
+    { key: "bankrupt", re: /went BANKRUPT|ran out of time/i, rank: 9, dur: 1000, play: () => sfx()?.bankrupt() },
+    { key: "jail", re: /landed in THANA|got busted to THANA/i, rank: 9, dur: 900, play: () => sfx()?.jail() },
     { key: "monopoly", re: /MONOPOLY/i, rank: 8, play: () => sfx()?.monopoly() },
     { key: "debt", re: /is short by/i, rank: 8, play: () => sfx()?.debt() },
     { key: "jailOut", re: /walked out of THANA|left THANA|VIP Jugaad Pass and walked out/i, rank: 7, play: () => sfx()?.jailOut() },
     { key: "bail", re: /paid bail .*after 3 turns/i, rank: 7, play: () => sfx()?.jailOut() },
-    { key: "potWon", re: /scooped the Chai Tapri pot/i, rank: 9, play: () => sfx()?.potWon() },
+    { key: "potWon", re: /scooped the Chai Tapri pot/i, rank: 9, dur: 900, play: () => sfx()?.potWon() },
     { key: "rent", re: /paid .* rent to/i, rank: 6, play: () => sfx()?.rent() },
     { key: "buy", re: /bought .* for /i, rank: 6, play: () => sfx()?.buy() },
     { key: "passGo", re: /passed CHALO|crossed CHALO|landed right on CHALO/i, rank: 6, play: () => sfx()?.passGo() },
@@ -1339,7 +1340,7 @@
     { key: "repair", re: /repair bill/i, rank: 5, play: () => sfx()?.tax() },
     { key: "autoSell", re: /Auto-sold house on/i, rank: 4, play: () => sfx()?.sell() },
     { key: "build", re: /upgraded .* to /i, rank: 5, play: () => sfx()?.build() },
-    { key: "jailStuck", re: /still stuck in THANA/i, rank: 4, play: () => sfx()?.jailStuck() },
+    { key: "jailStuck", re: /still stuck in THANA/i, rank: 4, dur: 1700, play: () => sfx()?.jailStuck() },
     { key: "double", re: /rolled DOUBLE|rolled double|Bonus roll/i, rank: 4, play: () => sfx()?.doubleRoll() },
     { key: "sell", re: /sold a house on/i, rank: 4, play: () => sfx()?.sell() },
     { key: "mortgage", re: /paused .* for cash/i, rank: 4, play: () => sfx()?.mortgage() },
@@ -1365,6 +1366,25 @@
     return log.slice(0, 3);
   }
 
+  // All event sounds share one lane. Each sound starts after the one
+  // before it ends, so two sounds never play on top of each other.
+  let sfxFreeAt = 0;
+  const SFX_MAX_WAIT = 2200;
+  function queueSfx(play, dur = 650) {
+    const now = Date.now();
+    const startAt = Math.max(now, sfxFreeAt);
+    if (startAt - now > SFX_MAX_WAIT) return; // too far behind: drop it
+    sfxFreeAt = startAt + dur;
+    const wait = startAt - now;
+    if (wait < 30) {
+      try { play(); } catch {}
+      return;
+    }
+    setTimeout(() => {
+      try { play(); } catch {}
+    }, wait);
+  }
+
   function playLogSounds(next, prev) {
     const fresh = freshLogLines(next, prev);
     if (!fresh.length) return;
@@ -1380,7 +1400,7 @@
       if (played >= 2) break;
       if (now - (state.sfxAt[rule.key] || 0) < 900) continue;
       state.sfxAt[rule.key] = now;
-      rule.play();
+      queueSfx(rule.play, rule.dur || 650);
       played += 1;
     }
   }
